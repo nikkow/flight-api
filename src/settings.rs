@@ -1,40 +1,63 @@
-//! The port, the access token and the channel of updates, kept in a file of the Windows user.
+//! What the user chose, kept in a file of the Windows user.
 
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::api::server::PORT;
+use crate::api::server::{Access, PORT};
 
 /// 128 bits, in hexadecimal.
 const TOKEN_LEN: usize = 32;
+pub type Random = [u8; TOKEN_LEN / 2];
+
+/// How often the flight can be sent, in seconds. The simulator is read every second.
+pub const PACES: [u64; 4] = [1, 2, 5, 10];
 
 /// What the program keeps from one start to the next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub port: u16,
     pub token: String,
+    /// Whether the clients must show the token.
+    pub asks_token: bool,
+    /// One of [`PACES`].
+    pub every_s: u64,
+    pub records: bool,
+    /// Where the records go: next to the program when there is none.
+    pub folder: Option<String>,
+    /// Whether to look for a newer version at each start.
+    pub looks_for_updates: bool,
     /// Whether pre-releases are offered as updates.
     pub prereleases: bool,
 }
 
 impl Settings {
+    /// What is chosen for a newcomer.
+    pub fn new(token: String) -> Self {
+        Self {
+            port: PORT,
+            token,
+            asks_token: true,
+            every_s: PACES[0],
+            records: true,
+            folder: None,
+            looks_for_updates: true,
+            prereleases: false,
+        }
+    }
+
     /// Reads the settings at `path`. The first time, makes them with a token out of `random`.
     ///
     /// # Errors
     /// When the file cannot be read or written, or is not one of ours: it is then left as it is.
-    pub fn load(path: &Path, random: impl FnOnce() -> io::Result<[u8; TOKEN_LEN / 2]>) -> io::Result<Self> {
+    pub fn load(path: &Path, random: impl FnOnce() -> io::Result<Random>) -> io::Result<Self> {
         match fs::read_to_string(path) {
             Ok(text) => Self::parse(&text).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let token = random()?.iter().map(|byte| format!("{byte:02x}")).collect();
-                let settings = Self {
-                    port: PORT,
-                    token,
-                    prereleases: false,
-                };
+                let settings = Self::new(token(&random()?));
                 if let Some(folder) = path.parent() {
                     fs::create_dir_all(folder)?;
                 }
@@ -55,48 +78,76 @@ impl Settings {
         fs::rename(draft, path)
     }
 
+    /// Who may read the flight, and how often.
+    pub fn access(&self) -> Access {
+        Access {
+            token: self.asks_token.then(|| self.token.clone()),
+            every: Duration::from_secs(self.every_s),
+        }
+    }
+
+    // What the files of the versions before do not have keeps its first value.
     fn parse(text: &str) -> Option<Self> {
         let value: Value = serde_json::from_str(text).ok()?;
         let token = value["token"].as_str().filter(|token| token.len() >= TOKEN_LEN)?;
+        let first = Self::new(token.to_owned());
+        let is_on = |name: &str, first: bool| value[name].as_bool().unwrap_or(first);
         Some(Self {
             port: u16::try_from(value["port"].as_u64()?).ok().filter(|&port| port > 0)?,
-            token: token.to_owned(),
-            // Absent from the files of the first versions.
-            prereleases: value["prereleases"].as_bool().unwrap_or(false),
+            asks_token: is_on("asks_token", first.asks_token),
+            every_s: value["every_s"].as_u64().filter(|every| PACES.contains(every)).unwrap_or(first.every_s),
+            records: is_on("records", first.records),
+            folder: value["folder"].as_str().map(str::to_owned),
+            looks_for_updates: is_on("looks_for_updates", first.looks_for_updates),
+            prereleases: is_on("prereleases", first.prereleases),
+            ..first
         })
     }
 
     fn text(&self) -> String {
-        format!("{:#}\n", json!({ "port": self.port, "token": self.token, "prereleases": self.prereleases }))
+        let value = json!({
+            "port": self.port,
+            "token": self.token,
+            "asks_token": self.asks_token,
+            "every_s": self.every_s,
+            "records": self.records,
+            "folder": self.folder,
+            "looks_for_updates": self.looks_for_updates,
+            "prereleases": self.prereleases,
+        });
+        format!("{value:#}\n")
     }
 }
 
-/// The settings of the current Windows user.
-///
-/// # Errors
-/// As [`Settings::load`].
-#[cfg(windows)]
-pub fn load() -> io::Result<Settings> {
-    Settings::load(&path()?, random)
+fn token(random: &Random) -> String {
+    random.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Keeps the channel of updates for the next starts.
+/// A token nobody has seen yet.
 ///
 /// # Errors
-/// As [`Settings::load`] and [`Settings::save`].
+/// When Windows gives no random numbers.
 #[cfg(windows)]
-pub fn keep_channel(prereleases: bool) -> io::Result<()> {
-    Settings { prereleases, ..load()? }.save(&path()?)
+pub fn new_token() -> io::Result<String> {
+    Ok(token(&random()?))
 }
 
+/// The file of the settings of the current Windows user.
+///
+/// # Errors
+/// When Windows does not tell where it is.
 #[cfg(windows)]
-fn path() -> io::Result<std::path::PathBuf> {
+pub fn path() -> io::Result<std::path::PathBuf> {
     let folder = std::env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     Ok(Path::new(&folder).join("flightdeck-link").join("settings.json"))
 }
 
+/// Random numbers, for a token.
+///
+/// # Errors
+/// When Windows gives none.
 #[cfg(windows)]
-fn random() -> io::Result<[u8; TOKEN_LEN / 2]> {
+pub fn random() -> io::Result<Random> {
     use windows_sys::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 
     let mut bytes = [0; TOKEN_LEN / 2];
@@ -117,7 +168,15 @@ mod tests {
         assert_eq!((made.port, made.token.as_str()), (PORT, "ab".repeat(16).as_str()));
         assert_eq!(Settings::load(&path, || panic!("made twice")).unwrap(), made);
 
-        let changed = Settings { prereleases: true, ..made };
+        let changed = Settings {
+            asks_token: false,
+            every_s: 5,
+            records: false,
+            folder: Some("D:\\Vols d'été".to_owned()),
+            looks_for_updates: false,
+            prereleases: true,
+            ..made
+        };
         changed.save(&path).unwrap();
         assert_eq!(Settings::load(&path, || panic!("made twice")).unwrap(), changed);
 
@@ -130,7 +189,20 @@ mod tests {
     #[test]
     fn reads_the_files_of_the_first_versions() {
         let text = format!("{{\"port\": 47800, \"token\": \"{}\"}}", "ab".repeat(16));
-        assert!(!Settings::parse(&text).unwrap().prereleases);
+        assert_eq!(Settings::parse(&text), Some(Settings::new("ab".repeat(16))));
+    }
+
+    #[test]
+    fn keeps_to_the_paces_offered() {
+        let text = format!("{{\"port\": 47800, \"every_s\": 0, \"token\": \"{}\"}}", "ab".repeat(16));
+        assert_eq!(Settings::parse(&text).unwrap().every_s, 1);
+    }
+
+    #[test]
+    fn shows_the_token_only_when_it_is_asked() {
+        let settings = Settings::new("ab".repeat(16));
+        assert_eq!(settings.access().token, Some("ab".repeat(16)));
+        assert_eq!(Settings { asks_token: false, ..settings }.access().token, None);
     }
 
     #[test]

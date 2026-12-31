@@ -1,6 +1,6 @@
 //! Opens the real window. With `FLIGHTDECK_CAPTURES` set to a folder, keeps a picture of each state in it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use windows_sys::Win32::Graphics::Gdi::{
@@ -116,19 +116,26 @@ fn recorded() -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn draws_every_state() {
-    let captures = env::var_os("FLIGHTDECK_CAPTURES").map(PathBuf::from);
-    let _ = ADDRESS.set("http://192.168.1.50:47800".to_owned());
-    let window = open().expect("a window");
-    let see = |name: &str| {
+/// Keeps the pictures, when asked to.
+pub struct Camera(Option<PathBuf>);
+
+impl Camera {
+    pub fn see(&self, window: HWND, name: &str) -> (i32, i32, Vec<u8>) {
         pump();
         let picture = picture(window);
-        if let Some(folder) = &captures {
+        if let Some(folder) = &self.0 {
             save(&folder.join(format!("{name}.bmp")), &picture);
         }
         picture
-    };
+    }
+}
+
+#[test]
+fn draws_every_state() {
+    let camera = Camera(env::var_os("FLIGHTDECK_CAPTURES").map(PathBuf::from));
+    ADDRESS.set("http://192.168.1.50:47800".to_owned());
+    let window = open().expect("a window");
+    let see = |name: &str| camera.see(window, name);
     let show = |summary: Summary| {
         screen().summary = summary;
         refresh(window);
@@ -163,6 +170,7 @@ fn draws_every_state() {
     assert!(large.0 > small.0 && large.1 > small.1);
     toggle_details(window);
     assert_eq!(see("update").0, small.0);
+    preferences::tests::walk_through(window, &camera);
     // SAFETY: `window` was opened here.
     unsafe { DestroyWindow(window) };
 }
