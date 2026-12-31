@@ -20,7 +20,10 @@ pub struct Reading {
     pub paused: bool,
     /// How many times faster than real life the simulator runs.
     pub rate: f64,
+    /// The livery's name.
     pub aircraft: String,
+    /// The type code, sometimes wrapped in other text.
+    pub model: String,
     pub airline: String,
     pub flight_number: String,
     /// The simulator's own time left, 0 when it has none.
@@ -51,6 +54,7 @@ impl Reading {
             // A pause reads as nearly 0x.
             rate: Some(number("sim_rate")).filter(|&rate| rate >= 0.25).unwrap_or(1.0),
             aircraft: text("title"),
+            model: text("model"),
             airline: text("airline"),
             flight_number: text("flight_number"),
             ete_s: number("ete_s"),
@@ -86,7 +90,8 @@ pub mod tests {
             engine_running: false,
             paused: false,
             rate: 1.0,
-            aircraft: "Boeing 787-10".to_owned(),
+            aircraft: "Boeing 787-10 Air France".to_owned(),
+            model: "B78X".to_owned(),
             airline: "AIRFRANCE".to_owned(),
             flight_number: "1252".to_owned(),
             ete_s: 0.0,
