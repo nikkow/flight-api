@@ -25,7 +25,7 @@ jobs:
         run: |
           mkdir captures/sharp
           .github/scripts/sharpen-screen.ps1
-          cargo test --locked draws_every_state
+          cargo test --locked draws_every_state_in_every_language
         env:
           FLIGHTDECK_CAPTURES: ${{ github.workspace }}/captures/sharp
       - run: cargo build --release --locked

@@ -2,6 +2,7 @@
 
 use crate::flight::Phase;
 use crate::live::Live;
+use crate::words::Words;
 
 /// What the window says. Two equal summaries draw the same thing: the second one is not drawn.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,29 +30,29 @@ impl Summary {
     }
 
     /// Sums up the current flight.
-    pub fn of(live: &Live) -> Self {
+    pub fn of(live: &Live, words: &Words) -> Self {
         let Some(flight) = live.flight() else {
-            return Self::message("Prêt", "Le vol apparaîtra dès qu'il commence.");
+            return Self::message(words.ready, words.ready_detail);
         };
         let last = &flight.last;
         let elapsed = live.minutes_flown();
         let route = live.plan().filter(|plan| !plan.departure.is_empty() && !plan.destination.is_empty());
-        let duration = elapsed.map(|minutes| format!("{} de vol", spoken(minutes)));
+        let duration = elapsed.map(|minutes| (words.flown)(&spoken(minutes, words)));
         let (title, detail) = match (route, live.minutes()) {
-            (Some(plan), Some(left)) => (format!("{} → {}", plan.departure, plan.destination), format!("Arrivée dans {}", spoken(left))),
+            (Some(plan), Some(left)) => (format!("{} → {}", plan.departure, plan.destination), (words.arrival)(&spoken(left, words))),
             (Some(plan), None) => (format!("{} → {}", plan.departure, plan.destination), duration.unwrap_or_default()),
-            (None, _) => (duration.unwrap_or_else(|| "Au départ".to_owned()), "Sans plan de vol".to_owned()),
+            (None, _) => (duration.unwrap_or_else(|| words.departing.to_owned()), words.no_plan.to_owned()),
         };
         let done = route.and(elapsed).zip(live.minutes());
         // Rounded: a steady flight changes nothing on screen, so nothing is drawn.
-        let altitude = thousands((last.altitude_ft / 100.0).round().max(0.0) as u64 * 100);
+        let altitude = thousands((last.altitude_ft / 100.0).round().max(0.0) as u64 * 100, words);
         let speed = (last.ground_speed_kt / 5.0).round() as u64 * 5;
         let figures = format!("{altitude} ft   {speed} kt");
         Self {
-            status: if last.paused { "En pause" } else { named(flight.phase) }.to_owned(),
+            status: if last.paused { words.paused } else { named(flight.phase, words) }.to_owned(),
             flight_number: Some(&last.flight_number)
                 .filter(|number| !number.is_empty())
-                .map(|number| format!("Vol {number}"))
+                .map(|number| (words.flight_number)(number))
                 .unwrap_or_default(),
             title,
             detail,
@@ -62,32 +63,32 @@ impl Summary {
 }
 
 /// The phase as the window writes it.
-pub fn named(phase: Phase) -> &'static str {
+pub fn named(phase: Phase, words: &Words) -> &'static str {
     match phase {
-        Phase::Gate => "Au parking",
-        Phase::Taxi => "Au roulage",
-        Phase::Climb => "En montée",
-        Phase::Cruise => "En croisière",
-        Phase::Descent => "En descente",
-        Phase::Arrived => "Arrivé",
-        Phase::Interrupted => "Vol interrompu",
+        Phase::Gate => words.gate,
+        Phase::Taxi => words.taxi,
+        Phase::Climb => words.climb,
+        Phase::Cruise => words.cruise,
+        Phase::Descent => words.descent,
+        Phase::Arrived => words.arrived,
+        Phase::Interrupted => words.interrupted,
     }
 }
 
 /// A duration as it is read aloud.
-pub fn spoken(minutes: f64) -> String {
+pub fn spoken(minutes: f64, words: &Words) -> String {
     let minutes = minutes.round() as u64;
     match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("{minutes} min"),
-        (hours, minutes) => format!("{hours} h {minutes:02}"),
+        (0, minutes) => (words.minutes)(&minutes.to_string()),
+        (hours, minutes) => (words.hours)(hours, minutes),
     }
 }
 
 /// A number with its thousands apart.
-pub fn thousands(number: u64) -> String {
+pub fn thousands(number: u64, words: &Words) -> String {
     match (number / 1_000, number % 1_000) {
         (0, rest) => rest.to_string(),
-        (thousands, rest) => format!("{thousands}\u{a0}{rest:03}"),
+        (thousands, rest) => format!("{thousands}{}{rest:03}", words.thousands),
     }
 }
 
@@ -97,6 +98,7 @@ mod tests {
     use crate::plan::{Plan, Position, Waypoint};
     use crate::reading::Reading;
     use crate::reading::tests::parked;
+    use crate::words::{ENGLISH, FRENCH, GERMAN};
 
     fn plan() -> Plan {
         let point = |ident: &str, latitude, longitude| Waypoint {
@@ -130,7 +132,7 @@ mod tests {
 
     #[test]
     fn sums_up_a_flight_with_a_plan() {
-        let summary = Summary::of(&climbing(Some(&plan())));
+        let summary = Summary::of(&climbing(Some(&plan())), &FRENCH);
         assert_eq!((summary.status.as_str(), summary.title.as_str()), ("En montée", "LFPG → EGLL"));
         assert_eq!(summary.flight_number, "Vol 1252");
         assert!(summary.detail.starts_with("Arrivée dans "), "{}", summary.detail);
@@ -140,19 +142,22 @@ mod tests {
 
     #[test]
     fn counts_the_time_flown_without_a_plan() {
-        let summary = Summary::of(&climbing(None));
+        let summary = Summary::of(&climbing(None), &FRENCH);
         assert_eq!((summary.title.as_str(), summary.detail.as_str()), ("10 min de vol", "Sans plan de vol"));
         assert_eq!(summary.done, None);
     }
 
     #[test]
     fn waits_for_a_flight() {
-        assert_eq!(Summary::of(&Live::default()).title, "Prêt");
+        assert_eq!(Summary::of(&Live::default(), &FRENCH).title, "Prêt");
     }
 
     #[test]
     fn writes_numbers_as_they_are_read() {
-        assert_eq!((spoken(26.4), spoken(65.0)), ("26 min".to_owned(), "1 h 05".to_owned()));
-        assert_eq!((thousands(400), thousands(36_000)), ("400".to_owned(), "36\u{a0}000".to_owned()));
+        assert_eq!((spoken(26.4, &FRENCH), spoken(65.0, &FRENCH)), ("26 min".to_owned(), "1 h 05".to_owned()));
+        assert_eq!(spoken(65.0, &GERMAN), "1 Std. 05 Min.");
+        assert_eq!(thousands(400, &FRENCH), "400");
+        let written = [&FRENCH, &ENGLISH, &GERMAN].map(|words| thousands(36_000, words));
+        assert_eq!(written, ["36\u{a0}000", "36,000", "36.000"]);
     }
 }

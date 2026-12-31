@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::api::server::{Access, PORT};
+use crate::language::Language;
 
 /// 128 bits, in hexadecimal.
 const TOKEN_LEN: usize = 32;
@@ -32,6 +33,8 @@ pub struct Settings {
     pub looks_for_updates: bool,
     /// Whether pre-releases are offered as updates.
     pub prereleases: bool,
+    /// The language of the window: the one of Windows when there is none.
+    pub language: Option<Language>,
 }
 
 impl Settings {
@@ -46,6 +49,7 @@ impl Settings {
             folder: None,
             looks_for_updates: true,
             prereleases: false,
+            language: None,
         }
     }
 
@@ -86,6 +90,12 @@ impl Settings {
         }
     }
 
+    /// The language to show the window in.
+    #[cfg(windows)]
+    pub fn spoken(&self) -> Language {
+        self.language.unwrap_or_else(Language::of_windows)
+    }
+
     // What the files of the versions before do not have keeps its first value.
     fn parse(text: &str) -> Option<Self> {
         let value: Value = serde_json::from_str(text).ok()?;
@@ -100,6 +110,7 @@ impl Settings {
             folder: value["folder"].as_str().map(str::to_owned),
             looks_for_updates: is_on("looks_for_updates", first.looks_for_updates),
             prereleases: is_on("prereleases", first.prereleases),
+            language: value["language"].as_str().and_then(Language::from_code),
             ..first
         })
     }
@@ -114,6 +125,7 @@ impl Settings {
             "folder": self.folder,
             "looks_for_updates": self.looks_for_updates,
             "prereleases": self.prereleases,
+            "language": self.language.map(Language::code),
         });
         format!("{value:#}\n")
     }
@@ -175,6 +187,7 @@ mod tests {
             folder: Some("D:\\Vols d'été".to_owned()),
             looks_for_updates: false,
             prereleases: true,
+            language: Some(Language::German),
             ..made
         };
         changed.save(&path).unwrap();

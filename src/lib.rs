@@ -12,6 +12,7 @@ pub mod flight;
 pub mod fsuipc;
 #[cfg(windows)]
 pub mod https;
+pub mod language;
 pub mod live;
 pub mod plan;
 pub mod probe;
@@ -23,3 +24,4 @@ pub mod update;
 pub mod values;
 #[cfg(windows)]
 pub mod window;
+pub mod words;

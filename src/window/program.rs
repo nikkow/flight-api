@@ -10,8 +10,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use crate::api::board::Board;
 use crate::api::server::Server;
-use crate::probe::{self, Records};
+use crate::probe::{self, Records, Target};
 use crate::settings::{self, Settings};
+use crate::words::Words;
 
 pub struct Program {
     path: PathBuf,
@@ -54,17 +55,28 @@ impl Program {
         &self.settings
     }
 
+    /// The words of the language in use.
+    pub fn words(&self) -> &'static Words {
+        self.settings.spoken().words()
+    }
+
     /// Follows `new` from now on, and keeps it for the next starts.
     ///
     /// # Errors
     /// Why it cannot, in the words of the window. Nothing is then changed.
     pub fn apply(&mut self, new: Settings) -> Result<(), String> {
         let is_served = self.server.is_some() && new.port == self.settings.port;
-        let server = if is_served { None } else { Some(serve(&new, &self.board)?) };
-        new.save(&self.path).map_err(|error| format!("Réglages non enregistrés : {error}"))?;
+        let words = self.words();
+        let server = if is_served {
+            None
+        } else {
+            Some(serve(&new, &self.board).map_err(|_| (words.port_taken)(&new.port.to_string()))?)
+        };
+        new.save(&self.path).map_err(|error| (words.not_saved)(&error.to_string()))?;
         if (new.records, &new.folder) != (self.settings.records, &self.settings.folder) {
-            let records = records(&new).inspect_err(|_| {
+            let records = records(&new).map_err(|target| {
                 let _ = self.settings.save(&self.path);
+                target.told(words)
             })?;
             // Closed only when the reading has ended, and the program with it.
             let _ = self.orders.send(records);
@@ -80,11 +92,11 @@ impl Program {
 
     /// Where the clients find the flight, or why they cannot.
     pub fn address(&self) -> String {
-        let port = self.settings.port;
+        let (port, words) = (self.settings.port, self.words());
         match local_address() {
-            _ if self.server.is_none() => format!("API arrêtée : port {port} déjà pris"),
+            _ if self.server.is_none() => (words.api_port_taken)(&port.to_string()),
             Some(address) => format!("http://{address}:{port}"),
-            None => format!("Port {port}, PC hors réseau"),
+            None => (words.off_network)(&port.to_string()),
         }
     }
 }
@@ -105,25 +117,26 @@ pub fn folder(settings: Option<&Settings>) -> io::Result<PathBuf> {
 pub fn records_or_none(settings: &Settings) -> (Records<File>, Option<String>) {
     match records(settings) {
         Ok(records) => (records, None),
-        Err(problem) => (Records::none(&problem), Some(problem)),
+        Err(target) => {
+            let problem = target.told(settings.spoken().words());
+            (Records::none(target), Some(problem))
+        }
     }
 }
 
-fn records(settings: &Settings) -> Result<Records<File>, String> {
+fn records(settings: &Settings) -> Result<Records<File>, Target> {
     if !settings.records {
-        return Ok(Records::none("désactivé"));
+        return Ok(Records::none(Target::Off));
     }
     folder(Some(settings))
         .and_then(|folder| probe::create(&folder))
         .map(|(name, record)| Records::into(name, record))
-        .map_err(|error| format!("Enregistrement impossible dans ce dossier : {error}"))
+        .map_err(|error| Target::Refused(error.to_string()))
 }
 
-fn serve(settings: &Settings, board: &Arc<Board>) -> Result<Server, String> {
-    let port = settings.port;
-    TcpListener::bind(("0.0.0.0", port))
-        .and_then(|listener| Server::start(listener, board, settings.access()))
-        .map_err(|_| format!("Le port {port} est déjà pris : choisissez-en un autre."))
+fn serve(settings: &Settings, board: &Arc<Board>) -> io::Result<Server> {
+    let listener = TcpListener::bind(("0.0.0.0", settings.port))?;
+    Server::start(listener, board, settings.access())
 }
 
 // The address the PC has on its network. Nothing is sent: only the route is looked up,
@@ -139,6 +152,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::language::Language;
 
     fn free_port() -> u16 {
         TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
@@ -159,12 +173,13 @@ mod tests {
         let first = Settings {
             port: free_port(),
             records: false,
+            language: Some(Language::French),
             ..Settings::load(&path, settings::random).unwrap()
         };
         first.save(&path).unwrap();
         let (mut program, reading, problem) = Program::start(path.clone(), Arc::default()).unwrap();
         assert!(problem.is_none() && program.server.is_some(), "{problem:?}");
-        assert_eq!(reading.records.name, "désactivé");
+        assert_eq!(reading.records.target, Target::Off);
 
         let moved = Settings {
             port: free_port(),
@@ -173,7 +188,7 @@ mod tests {
             ..first.clone()
         };
         program.apply(moved.clone()).unwrap();
-        assert!(reading.orders.try_recv().unwrap().name.starts_with("vol-"));
+        assert!(matches!(reading.orders.try_recv().unwrap().target, Target::File(_)));
         assert_eq!(files(&home), 1);
         assert_eq!(Settings::load(&path, settings::random).unwrap(), moved);
 

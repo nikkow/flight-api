@@ -1,11 +1,12 @@
-//! Opens the real window. With `FLIGHTDECK_CAPTURES` set to a folder, keeps a picture of each state in it.
+//! Opens the real window. With `FLIGHTDECK_CAPTURES` set to a folder, keeps a picture of each state in it, by language.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+use windows_sys::Win32::Foundation::SIZE;
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
-    SelectObject, UpdateWindow,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
+    GetTextExtentPoint32W, ReleaseDC, SelectObject, UpdateWindow,
 };
 use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, GetWindowRect, PM_REMOVE, PeekMessageW};
@@ -14,6 +15,7 @@ use super::*;
 use crate::derived::DERIVED;
 use crate::details::columns;
 use crate::live::Live;
+use crate::summary::{spoken, thousands};
 use crate::values::VALUES;
 
 // PW_RENDERFULLCONTENT: the title bar too.
@@ -74,13 +76,13 @@ fn save(path: &Path, (width, height, pixels): &(i32, i32, Vec<u8>)) {
     fs::write(path, file).unwrap();
 }
 
-fn flight(title: &str, detail: &str, done: Option<u16>, aircraft: &str) -> Summary {
+fn flight(words: &Words) -> Summary {
     Summary {
-        status: "En croisière".to_owned(),
-        flight_number: "Vol 1252".to_owned(),
-        done,
-        aircraft: aircraft.to_owned(),
-        ..Summary::message(title, detail)
+        status: words.cruise.to_owned(),
+        flight_number: (words.flight_number)("1252"),
+        done: Some(460),
+        aircraft: format!("Boeing 787-10   {} ft   450 kt", thousands(36_000, words)),
+        ..Summary::message("LFPG → EGCC", &(words.arrival)(&spoken(26.0, words)))
     }
 }
 
@@ -116,6 +118,18 @@ fn recorded() -> Vec<String> {
         .collect()
 }
 
+static CUT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Remembers a text wider than its place.
+pub fn measure(dc: HDC, text: &[u16], width: i32) {
+    let mut size = SIZE { cx: 0, cy: 0 };
+    // SAFETY: `dc` is the one being drawn with, and the length given is the text's.
+    unsafe { GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut size) };
+    if size.cx > width {
+        CUT.lock().unwrap().push(format!("{} ({} in {width})", String::from_utf16_lossy(text), size.cx));
+    }
+}
+
 /// Keeps the pictures, when asked to.
 pub struct Camera(Option<PathBuf>);
 
@@ -131,10 +145,24 @@ impl Camera {
 }
 
 #[test]
-fn draws_every_state() {
-    let camera = Camera(env::var_os("FLIGHTDECK_CAPTURES").map(PathBuf::from));
-    ADDRESS.set("http://192.168.1.50:47800".to_owned());
+fn draws_every_state_in_every_language() {
+    let folder = env::var_os("FLIGHTDECK_CAPTURES").map(PathBuf::from);
     let window = open().expect("a window");
+    for language in Language::ALL {
+        let folder = folder.as_ref().map(|folder| folder.join(language.code()));
+        if let Some(folder) = &folder {
+            fs::create_dir_all(folder).unwrap();
+        }
+        ADDRESS.set("http://192.168.1.50:47800".to_owned());
+        speak(window, language);
+        draws_every_state(window, &Camera(folder), words());
+    }
+    assert_eq!(*CUT.lock().unwrap(), Vec::<String>::new(), "texts wider than their place");
+    // SAFETY: `window` was opened here.
+    unsafe { DestroyWindow(window) };
+}
+
+fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
     let see = |name: &str| camera.see(window, name);
     let show = |summary: Summary| {
         screen().summary = summary;
@@ -148,34 +176,57 @@ fn draws_every_state() {
     let bar = (draw::scaled(20) * draw::scaled(20)) as usize;
     let has_amber = |(_, _, pixels): &(i32, i32, Vec<u8>)| pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[..3] == [0x41, 0xA5, 0xF2]).count() > bar;
 
+    PRERELEASES.store(false, Ordering::Relaxed);
     update(Update::Current);
-    show(Summary::message("En attente", "Lancez Flight Simulator et FSUIPC7."));
-    assert!(!has_amber(&see("waiting")));
-    show(flight(
-        "LFPG → EGCC",
-        "Arrivée dans 26 min",
-        Some(460),
-        "Boeing 787-10   36\u{a0}000 ft   450 kt",
-    ));
+    for (title, detail) in [
+        (words.ready, words.ready_detail),
+        (words.denied, words.denied_detail),
+        (words.loading, words.loading_detail),
+        (words.error, words.refused_detail),
+        (words.waiting, words.waiting_detail),
+    ] {
+        show(Summary::message(title, detail));
+        assert!(!has_amber(&see("waiting")));
+    }
+    for port_problem in [words.api_port_taken, words.off_network] {
+        ADDRESS.set(port_problem("47800"));
+        refresh_all(window);
+    }
+    ADDRESS.set("http://192.168.1.50:47800".to_owned());
+    refresh_all(window);
+    show(flight(words));
     assert!(has_amber(&see("flight")));
     // The progress of the flight before leaves nothing behind.
     show(Summary {
         flight_number: String::new(),
-        ..flight("35 min de vol", "Sans plan de vol", None, "Robin DR400   2\u{a0}400 ft   115 kt")
+        done: None,
+        aircraft: format!("Robin DR400   {} ft   115 kt", thousands(2_400, words)),
+        title: (words.flown)(&spoken(35.0, words)),
+        detail: words.no_plan.to_owned(),
+        ..flight(words)
     });
     assert!(!has_amber(&see("no-plan")));
 
     let small = see("no-plan");
     toggle_details(window);
-    screen().columns = columns("vol-20261231-140000.csv", &recorded(), &Live::default());
+    for found in [Update::Unasked, Update::Checking, Update::Unknown, Update::Current] {
+        update(found);
+        pump();
+    }
+    screen().columns = columns("vol-20261231-140000.csv", &recorded(), &Live::default(), words);
     refresh(window);
     PRERELEASES.store(true, Ordering::Relaxed);
     update(Update::Available("0.2.0-beta.1".to_owned()));
     let large = see("details");
     assert!(large.0 > small.0 && large.1 > small.1);
     toggle_details(window);
+    screen().columns = Default::default();
     assert_eq!(see("update").0, small.0);
-    preferences::tests::walk_through(window, &camera);
-    // SAFETY: `window` was opened here.
-    unsafe { DestroyWindow(window) };
+    preferences::tests::walk_through(window, camera);
+}
+
+fn refresh_all(window: HWND) {
+    // SAFETY: `window` is open.
+    unsafe { InvalidateRect(window, ptr::null(), 0) };
+    pump();
 }

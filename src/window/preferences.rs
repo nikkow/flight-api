@@ -1,4 +1,4 @@
-//! The window of the settings. Nothing changes before "Enregistrer".
+//! The window of the settings. Nothing changes before they are saved.
 
 use std::cell::RefCell;
 use std::ptr;
@@ -21,12 +21,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::draw::{self, AMBER, DIM, FAINT, IVORY, LINE, MARGIN, PANEL, fonts};
-use super::{copy, darken_title, program, wide};
+use super::{Text, copy, darken_title, program, wide, words};
+use crate::language::Language;
 use crate::settings::{self, PACES, Settings};
 use crate::update::{Update, VERSION};
 
 const WIDTH: i32 = 800;
-const HEIGHT: i32 = 424;
+const HEIGHT: i32 = 448;
 const COLUMN: i32 = 352;
 /// Where the right column starts.
 const RIGHT: i32 = WIDTH - MARGIN - COLUMN;
@@ -38,7 +39,8 @@ const WARNING_Y: i32 = 302;
 const FOLDER_Y: i32 = 76;
 const FOLDER_WIDTH: i32 = 244;
 const VERSION_Y: i32 = 280;
-const BOTTOM_Y: i32 = 376;
+const LANGUAGE_Y: i32 = 338;
+const BOTTOM_Y: i32 = 400;
 
 // 1 and 2 are what Windows makes of the Enter and Escape keys.
 const ASK_ID: i32 = 20;
@@ -58,22 +60,25 @@ const SAVE_ID: i32 = 33;
 /// The first of as many as [`PACES`].
 const PACE_ID: i32 = 40;
 const PACE_WIDTH: i32 = 48;
+/// The first of as many as [`Language::ALL`].
+const LANGUAGE_ID: i32 = 50;
+const LANGUAGE_WIDTH: i32 = 80;
 
 /// Every button in the order of the Tab key, the port aside: its words, read aloud too, and its place.
-const BUTTONS: [(i32, &str, [i32; 4]); 13] = [
-    (ASK_ID, "Demander un jeton", [MARGIN, 48, COLUMN, 18]),
-    (REVEAL_ID, "Afficher ou masquer le jeton", [MARGIN + 288, TOKEN_Y, 30, 30]),
-    (RENEW_ID, "Nouveau jeton", [MARGIN + 322, TOKEN_Y, 30, 30]),
-    (COPY_ID, "Copier le jeton", [MARGIN, 132, 130, 30]),
-    (KEEP_ID, "Garder", [MARGIN + 140, 206, 100, 30]),
-    (REPLACE_ID, "Remplacer", [MARGIN + 248, 206, 104, 30]),
-    (RECORDS_ID, "Enregistrer les vols (fichiers CSV)", [RIGHT, 48, COLUMN, 18]),
-    (BROWSE_ID, "Parcourir", [RIGHT + COLUMN - 100, FOLDER_Y, 100, 30]),
-    (LOOK_ID, "Vérifier au démarrage", [RIGHT, 168, COLUMN, 18]),
-    (PRERELEASES_ID, "Recevoir aussi les préversions", [RIGHT, 196, COLUMN, 18]),
-    (CHECK_ID, "Vérifier", [RIGHT + COLUMN - 110, VERSION_Y, 110, 30]),
-    (CANCEL_ID, "Annuler", [WIDTH - MARGIN - 212, BOTTOM_Y, 100, 30]),
-    (SAVE_ID, "Enregistrer", [WIDTH - MARGIN - 104, BOTTOM_Y, 104, 30]),
+const BUTTONS: [(i32, Text, [i32; 4]); 13] = [
+    (ASK_ID, |words| words.ask_token, [MARGIN, 48, COLUMN, 18]),
+    (REVEAL_ID, |words| words.reveal, [MARGIN + 288, TOKEN_Y, 30, 30]),
+    (RENEW_ID, |words| words.renew, [MARGIN + 322, TOKEN_Y, 30, 30]),
+    (COPY_ID, |words| words.copy, [MARGIN, 132, 130, 30]),
+    (KEEP_ID, |words| words.keep, [MARGIN + 140, 206, 100, 30]),
+    (REPLACE_ID, |words| words.replace, [MARGIN + 248, 206, 104, 30]),
+    (RECORDS_ID, |words| words.record, [RIGHT, 48, COLUMN, 18]),
+    (BROWSE_ID, |words| words.browse, [RIGHT + COLUMN - 100, FOLDER_Y, 100, 30]),
+    (LOOK_ID, |words| words.look, [RIGHT, 168, COLUMN, 18]),
+    (PRERELEASES_ID, |words| words.prereleases, [RIGHT, 196, COLUMN, 18]),
+    (CHECK_ID, |words| words.check, [RIGHT + COLUMN - 110, VERSION_Y, 110, 30]),
+    (CANCEL_ID, |words| words.cancel, [WIDTH - MARGIN - 212, BOTTOM_Y, 100, 30]),
+    (SAVE_ID, |words| words.save, [WIDTH - MARGIN - 104, BOTTOM_Y, 104, 30]),
 ];
 const COPIED_TIMER: usize = 1;
 const COPIED_MS: u32 = 2_000;
@@ -138,7 +143,7 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
                 ptr::null(),
             )
         };
-        let window = create("FlightDeckLinkSettings", "Réglages", STYLE, 0, place, owner);
+        let window = create("FlightDeckLinkSettings", words().settings, STYLE, 0, place, owner);
         if window.is_null() {
             return None;
         }
@@ -148,7 +153,13 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
             create("BUTTON", text, style, id, draw::area(x, y, width, height), window);
         };
         for (id, text, place) in BUTTONS {
-            button(id, text, place);
+            if id == CANCEL_ID {
+                for (index, language) in Language::ALL.into_iter().enumerate() {
+                    let x = RIGHT + COLUMN - LANGUAGE_WIDTH * (Language::ALL.len() - index) as i32 + 2;
+                    button(LANGUAGE_ID + index as i32, language.name(), [x, LANGUAGE_Y, LANGUAGE_WIDTH - 2, 28]);
+                }
+            }
+            button(id, text(words()), place);
             if id == REPLACE_ID {
                 let area = draw::area(MARGIN + COLUMN - 80, PORT_Y + 5, 70, 20);
                 let port = create("EDIT", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER as u32, PORT_ID, area, window);
@@ -213,7 +224,8 @@ pub fn refresh() {
 
 fn buttons() -> impl Iterator<Item = i32> {
     let paces = (0..PACES.len() as i32).map(|index| PACE_ID + index);
-    BUTTONS.into_iter().map(|(id, ..)| id).chain(paces)
+    let languages = (0..Language::ALL.len() as i32).map(|index| LANGUAGE_ID + index);
+    BUTTONS.into_iter().map(|(id, ..)| id).chain(paces).chain(languages)
 }
 
 // Shows, hides and enables what the choices made so far call for, then draws all of it again.
@@ -225,7 +237,7 @@ fn arrange(window: HWND) {
     for id in buttons().chain([PORT_ID]) {
         let is_shown = match id {
             KEEP_ID | REPLACE_ID => renewing,
-            COPY_ID | PORT_ID | PACE_ID.. => !renewing,
+            COPY_ID | PORT_ID | PACE_ID..LANGUAGE_ID => !renewing,
             _ => true,
         };
         let is_enabled = match id {
@@ -299,7 +311,7 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
     }
 }
 
-// What the Enter key presses: the button chosen with the keyboard, or "Enregistrer".
+// What the Enter key presses: the button chosen with the keyboard, or the one that saves.
 fn focused(window: HWND) -> i32 {
     // SAFETY: `window` is open.
     let focus = unsafe { GetFocus() };
@@ -358,14 +370,20 @@ fn choose(id: i32) {
                 draft.is_renewing = false;
                 match settings::new_token() {
                     Ok(token) => new.token = token,
-                    Err(error) => draft.problem = format!("Pas de nouveau jeton : {error}"),
+                    Err(error) => draft.problem = (words().no_new_token)(&error.to_string()),
                 }
             }
-            _ => {
-                if let Some(&pace) = usize::try_from(id - PACE_ID).ok().and_then(|index| PACES.get(index)) {
+            LANGUAGE_ID.. => {
+                if let Some(&language) = Language::ALL.get((id - LANGUAGE_ID) as usize) {
+                    new.language = Some(language);
+                }
+            }
+            PACE_ID.. => {
+                if let Some(&pace) = PACES.get((id - PACE_ID) as usize) {
                     new.every_s = pace;
                 }
             }
+            _ => {}
         }
     });
 }
@@ -393,7 +411,7 @@ fn save(window: HWND) {
     };
     let saved = match port {
         Some(port) => super::apply(Settings { port, ..new }),
-        None => Err("Le port va de 1 à 65535.".to_owned()),
+        None => Err(words().port_range.to_owned()),
     };
     match saved {
         Ok(()) => close(),
@@ -429,7 +447,7 @@ fn say_copied(window: HWND, copied: bool) {
 
 // Windows' own choice of a folder. `None` when it is given up, or not a real folder.
 fn browse(window: HWND) -> Option<String> {
-    let title = wide("Dossier des enregistrements");
+    let title = wide(words().browse_title);
     let mut path = [0; 1024];
     // SAFETY: the strings end with a zero and outlive the calls, `path` is as long as said, and what
     // Windows gives is released.
@@ -455,7 +473,7 @@ fn draw_button(item: &DRAWITEMSTRUCT) {
     let id = item.CtlID as i32;
     with(|draft| {
         let new = &draft.new;
-        let text = BUTTONS.into_iter().find(|(button, ..)| *button == id).map_or("", |(_, text, _)| text);
+        let text = BUTTONS.into_iter().find(|(button, ..)| *button == id).map_or("", |(_, text, _)| text(words()));
         match id {
             ASK_ID => draw::check(item, new.asks_token, text),
             RECORDS_ID => draw::check(item, new.records, text),
@@ -463,16 +481,15 @@ fn draw_button(item: &DRAWITEMSTRUCT) {
             PRERELEASES_ID => draw::check(item, new.prereleases, text),
             REVEAL_ID => draw::icon_button(item, if draft.is_revealed { draw::HIDE } else { draw::SHOW }),
             RENEW_ID => draw::icon_button(item, draw::RENEW),
-            COPY_ID if draft.was_copied => draw::button(item, "Jeton copié"),
+            COPY_ID if draft.was_copied => draw::button(item, words().copied),
             REPLACE_ID | SAVE_ID => draw::main_button(item, text),
+            LANGUAGE_ID.. => {
+                let language = Language::ALL[(id - LANGUAGE_ID) as usize];
+                draw::choice(item, language.name(), language == new.spoken());
+            }
             PACE_ID.. => {
                 let pace = PACES[(id - PACE_ID) as usize];
-                let text = format!("{pace} s");
-                if pace == new.every_s {
-                    draw::main_button(item, &text);
-                } else {
-                    draw::button(item, &text);
-                }
+                draw::choice(item, &format!("{pace} s"), pace == new.every_s);
             }
             _ => draw::button(item, text),
         }
@@ -486,12 +503,13 @@ fn masked(token: &str) -> String {
 }
 
 fn version(update: &Update) -> String {
+    let words = words();
     match update {
-        Update::Unasked => format!("Version {VERSION}"),
-        Update::Checking => "Vérification en cours".to_owned(),
-        Update::Current => format!("Version {VERSION}, à jour"),
-        Update::Available(version) => format!("Version {version} disponible"),
-        Update::Unknown => "Vérification impossible".to_owned(),
+        Update::Unasked => format!("{} {VERSION}", words.version),
+        Update::Checking => words.checking.to_owned(),
+        Update::Current => (words.current)(VERSION),
+        Update::Available(version) => (words.available)(version),
+        Update::Unknown => words.unknown.to_owned(),
     }
 }
 
@@ -504,17 +522,14 @@ fn paint(window: HWND) {
         with(|draft| {
             access(dc, draft);
             if draft.is_renewing {
-                let lines = [
-                    "Remplacer le jeton ?",
-                    "Vos écrans reliés n'auront plus accès au vol",
-                    "tant que le nouveau jeton n'y sera pas saisi.",
-                ];
-                draw::warning(dc, MARGIN, 134, COLUMN, &lines);
+                draw::warning(dc, MARGIN, 134, COLUMN, &words().renew_warning);
             } else {
                 network(dc, draft);
             }
             records(dc, &draft.new);
             versions(dc, &draft.new);
+            draw::fill(dc, draw::area(RIGHT, LANGUAGE_Y - 14, COLUMN, 1), LINE);
+            heading(dc, RIGHT, LANGUAGE_Y + 4, words().language);
             draw::fill(dc, draw::area(MARGIN, BOTTOM_Y - 14, WIDTH - 2 * MARGIN, 1), LINE);
             draw::row(dc, fonts().text, AMBER, draw::area(MARGIN, BOTTOM_Y + 6, 510, 20), &draft.problem, false);
         });
@@ -531,22 +546,21 @@ unsafe fn access(dc: HDC, draft: &Draft) {
     let Draft { kept, new, .. } = draft;
     // SAFETY: `dc` is valid while painting.
     unsafe {
-        heading(dc, MARGIN, 18, "Accès");
-        let advice = "Sinon, tout appareil du réseau peut lire votre vol.";
-        draw::row(dc, fonts().small, DIM, draw::area(MARGIN + 26, 68, COLUMN - 26, 17), advice, false);
+        heading(dc, MARGIN, 18, words().access);
+        draw::row(
+            dc,
+            fonts().small,
+            DIM,
+            draw::area(MARGIN + 26, 68, COLUMN - 26, 17),
+            words().ask_token_advice,
+            false,
+        );
         draw::fill(dc, draw::area(MARGIN, TOKEN_Y, 284, 30), PANEL);
         let token = if draft.is_revealed { new.token.clone() } else { masked(&new.token) };
         let color = if new.asks_token { IVORY } else { FAINT };
         draw::row_on(dc, PANEL, fonts().code, color, draw::area(MARGIN + 10, TOKEN_Y + 7, 264, 18), &token, false);
         if new.token != kept.token && !draft.is_renewing {
-            draw::row(
-                dc,
-                fonts().small,
-                AMBER,
-                draw::area(MARGIN + 142, 139, 210, 17),
-                "Nouveau jeton, à enregistrer",
-                false,
-            );
+            draw::row(dc, fonts().small, AMBER, draw::area(MARGIN + 142, 139, 210, 17), words().unsaved_token, false);
         }
     }
 }
@@ -555,13 +569,12 @@ unsafe fn network(dc: HDC, draft: &Draft) {
     // SAFETY: `dc` is valid while painting.
     unsafe {
         draw::fill(dc, draw::area(MARGIN, 178, COLUMN, 1), LINE);
-        heading(dc, MARGIN, 194, "Réseau");
-        draw::row(dc, fonts().text, DIM, draw::area(MARGIN, PORT_Y + 4, 160, 20), "Port", false);
+        heading(dc, MARGIN, 194, words().network);
+        draw::row(dc, fonts().text, DIM, draw::area(MARGIN, PORT_Y + 4, 160, 20), words().port, false);
         draw::fill(dc, draw::area(MARGIN + COLUMN - 90, PORT_Y, 90, 28), PANEL);
-        draw::row(dc, fonts().text, DIM, draw::area(MARGIN, PORT_Y + 42, 130, 20), "Envoi du vol", false);
+        draw::row(dc, fonts().text, DIM, draw::area(MARGIN, PORT_Y + 42, 130, 20), words().pace, false);
         if port(&draft.port).is_some_and(|port| port != draft.kept.port) {
-            let lines = ["Vos écrans reliés devront utiliser ce port.", "Reportez-le dans leur configuration."];
-            draw::warning(dc, MARGIN, WARNING_Y, COLUMN, &lines);
+            draw::warning(dc, MARGIN, WARNING_Y, COLUMN, &words().port_warning);
         }
     }
 }
@@ -569,7 +582,7 @@ unsafe fn network(dc: HDC, draft: &Draft) {
 unsafe fn records(dc: HDC, new: &Settings) {
     let folder = program::folder(Some(new)).map_or(String::new(), |folder| folder.to_string_lossy().into_owned());
     // SAFETY: `dc` is valid while painting.
-    unsafe { heading(dc, RIGHT, 18, "Enregistrements") };
+    unsafe { heading(dc, RIGHT, 18, words().records) };
     draw::fill(dc, draw::area(RIGHT, FOLDER_Y, FOLDER_WIDTH, 30), PANEL);
     let color = if new.records { IVORY } else { FAINT };
     draw::file_path(dc, color, draw::area(RIGHT + 10, FOLDER_Y, FOLDER_WIDTH - 20, 30), &folder);
@@ -579,10 +592,9 @@ unsafe fn records(dc: HDC, new: &Settings) {
 unsafe fn versions(dc: HDC, new: &Settings) {
     // SAFETY: `dc` is valid while painting.
     unsafe {
-        heading(dc, RIGHT, 138, "Mises à jour");
+        heading(dc, RIGHT, 138, words().updates);
         if new.prereleases {
-            let lines = ["Une préversion peut être instable.", "Pour un vol important, préférez une version stable."];
-            draw::warning(dc, RIGHT, 222, COLUMN, &lines);
+            draw::warning(dc, RIGHT, 222, COLUMN, &words().prerelease_warning);
         }
         let area = draw::area(RIGHT, VERSION_Y + 6, COLUMN - 118, 20);
         draw::row(dc, fonts().text, DIM, area, &version(&super::updates()), false);
@@ -602,10 +614,12 @@ pub mod tests {
 
     /// Goes through the choices over `owner`, and gives them up.
     pub fn walk_through(owner: HWND, camera: &Camera) {
+        let chosen = *super::super::LANGUAGE.lock().unwrap();
         let kept = Settings::new("a1b2c3d4e5f60718293a4b5c6d7e8f90".to_owned());
         let window = open(
             owner,
             &Settings {
+                language: Some(chosen),
                 folder: Some("C:\\Users\\Moi\\Documents\\Simulateur de vol\\Enregistrements".to_owned()),
                 ..kept.clone()
             },
@@ -633,7 +647,7 @@ pub mod tests {
         click(REPLACE_ID);
         assert_ne!(token(), kept.token);
         click(REVEAL_ID);
-        for id in [ASK_ID, RECORDS_ID, PACE_ID + 2] {
+        for id in [ASK_ID, RECORDS_ID, PACE_ID + 2, LANGUAGE_ID + 2] {
             click(id);
         }
         type_port("0");
@@ -642,6 +656,9 @@ pub mod tests {
         camera.see(window, "settings-problem");
         let new = with(|draft| draft.new.clone()).unwrap();
         assert_eq!((new.asks_token, new.records, new.every_s), (false, false, 5));
+        assert_eq!(new.language, Some(Language::German));
+        // Only a choice so far: the window keeps its language.
+        assert_eq!(*super::super::LANGUAGE.lock().unwrap(), chosen);
         click(CANCEL_ID);
         assert!(with(|_| ()).is_none());
     }

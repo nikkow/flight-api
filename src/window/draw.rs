@@ -12,7 +12,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 
-use super::wide;
+use super::{wide, words};
 use crate::details::{LINES, Line};
 use crate::summary::Summary;
 use crate::update::{Update, VERSION};
@@ -141,14 +141,15 @@ unsafe fn details(dc: HDC, columns: &[Vec<Line>; 2]) {
 
 // Beside the flight, seen only with the details.
 unsafe fn program(dc: HDC, updates: &Update, prereleases: bool) {
+    let words = words();
     let state = match updates {
-        Update::Unasked => "non vérifiées",
-        Update::Checking => "vérification en cours",
-        Update::Current => "à jour",
-        Update::Available(version) => &format!("version {version} disponible"),
-        Update::Unknown => "vérification impossible",
+        Update::Unasked => words.unchecked,
+        Update::Checking => words.checking,
+        Update::Current => words.up_to_date,
+        Update::Available(version) => &(words.available)(version),
+        Update::Unknown => words.unknown,
     };
-    let channel = if prereleases { "préversions" } else { "versions stables" };
+    let channel = if prereleases { words.prerelease_channel } else { words.stable_channel };
     // SAFETY: `dc` is valid while painting.
     unsafe {
         row(
@@ -156,10 +157,13 @@ unsafe fn program(dc: HDC, updates: &Update, prereleases: bool) {
             fonts().text,
             AMBER,
             area(WIDTH + MARGIN, 18, WIDTH - 2 * MARGIN, LINE_HEIGHT),
-            "Programme",
+            words.program,
             false,
         );
-        for (index, (label, text)) in [("Version", VERSION), ("Mises à jour", state), ("Canal", channel)].into_iter().enumerate() {
+        for (index, (label, text)) in [(words.version, VERSION), (words.updates, state), (words.channel, channel)]
+            .into_iter()
+            .enumerate()
+        {
             let y = 18 + (index as i32 + 1) * LINE_HEIGHT;
             value(dc, WIDTH + MARGIN, y, label, Some(text));
         }
@@ -167,7 +171,7 @@ unsafe fn program(dc: HDC, updates: &Update, prereleases: bool) {
 }
 
 unsafe fn value(dc: HDC, x: i32, y: i32, label: &str, value: Option<&str>) {
-    let (color, text) = value.map_or((FAINT, "non reçu"), |value| (IVORY, value));
+    let (color, text) = value.map_or((FAINT, words().missing), |value| (IVORY, value));
     let font = fonts().text;
     // SAFETY: `dc` is valid while painting.
     unsafe {
@@ -193,9 +197,14 @@ pub fn button(item: &DRAWITEMSTRUCT, text: &str) {
     face(item, fonts().text, text, false);
 }
 
-/// Draws the button to press first, or the choice made among several.
+/// Draws the button to press first.
 pub fn main_button(item: &DRAWITEMSTRUCT, text: &str) {
     face(item, fonts().text, text, true);
+}
+
+/// Draws one of several choices, lit when it is the one made.
+pub fn choice(item: &DRAWITEMSTRUCT, text: &str, is_made: bool) {
+    face(item, fonts().text, text, is_made);
 }
 
 /// Draws a button with a picture from the font of Windows' own icons.
@@ -278,6 +287,10 @@ fn write_over(dc: HDC, font: usize, color: COLORREF, mut area: RECT, text: &str,
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextAlign(dc, TA_LEFT);
         SetTextColor(dc, color);
+        #[cfg(test)]
+        if how & DT_PATH_ELLIPSIS == 0 {
+            super::tests::measure(dc, &text[..text.len() - 1], area.right - area.left);
+        }
         DrawTextW(dc, text.as_ptr(), -1, &mut area, how | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
 }
@@ -310,6 +323,8 @@ pub unsafe fn row_on(dc: HDC, back: COLORREF, font: usize, color: COLORREF, area
         SelectObject(dc, font as HFONT);
         SetTextColor(dc, color);
         SetBkColor(dc, back);
+        #[cfg(test)]
+        super::tests::measure(dc, &text, area.right - area.left);
         SetTextAlign(dc, if right { TA_RIGHT } else { TA_LEFT });
         let x = if right { area.right } else { area.left };
         ExtTextOutW(dc, x, area.top, ETO_OPAQUE | ETO_CLIPPED, &area, text.as_ptr(), text.len() as u32, ptr::null());
