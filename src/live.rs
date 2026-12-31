@@ -26,6 +26,8 @@ pub struct Live {
     ahead: Ahead,
     distance_nm: Option<f64>,
     minutes: Option<f64>,
+    /// When the aircraft first moved, and the last moment before it landed.
+    moving: Option<(u64, u64)>,
 }
 
 impl Live {
@@ -47,6 +49,7 @@ impl Live {
             self.id.clone_from(&flight.id);
             self.track = Track::default();
             self.ahead = Ahead::default();
+            self.moving = None;
         }
         let Some(reading) = reading.filter(|reading| reading.in_simulator) else {
             return Change::None;
@@ -74,6 +77,9 @@ impl Live {
                 .map(|distance| estimate::minutes_left(aircraft, distance, cruise_ft) / reading.rate);
         }
 
+        if flight.departed_at.is_some() && flight.is_under_way() {
+            self.moving = Some((self.moving.map_or(now, |(since, _)| since), now));
+        }
         let added = if flight.departed_at.is_some() {
             self.track.add(now, reading)
         } else {
@@ -97,11 +103,26 @@ impl Live {
         self.minutes
     }
 
+    /// The minutes from the first move to the landing, or to now, `None` before that move.
+    pub fn minutes_flown(&self) -> Option<f64> {
+        self.moving.map(|(since, now)| now.saturating_sub(since) as f64 / 60.0)
+    }
+
+    /// The plan, when it is this flight's.
+    pub fn plan(&self) -> Option<&Plan> {
+        self.plan.as_ref()
+    }
+
+    /// The name of the aircraft's type, or of its livery when the type is unknown.
+    pub fn aircraft(&self) -> Option<&str> {
+        let last = &self.flights.current()?.last;
+        known_type(&last.model).map(|(_, name)| name).or(given(&last.aircraft))
+    }
+
     /// The flight as the API gives it, `null` outside a flight.
     pub fn flight_json(&self) -> Value {
         let Some(flight) = self.flights.current() else { return Value::Null };
         let last = &flight.last;
-        let known = known_type(&last.model);
         json!({
             "id": flight.id,
             "phase": flight.phase.name(),
@@ -115,8 +136,8 @@ impl Live {
                 "ground_speed_kt": last.ground_speed_kt.round() as i64,
                 "heading_deg": rounded(last.heading_deg.rem_euclid(360.0), 1),
             },
-            "aircraft": known.map(|(_, name)| name).or(given(&last.aircraft)),
-            "aircraft_type": known.map(|(code, _)| code),
+            "aircraft": self.aircraft(),
+            "aircraft_type": known_type(&last.model).map(|(code, _)| code),
             "airline": given(&last.airline),
             "flight_number": given(&last.flight_number),
             "departure": self.airport(|plan| &plan.departure, <[Waypoint]>::first),
