@@ -1,6 +1,6 @@
 # The API, version 1
 
-`flight-api` tells about the current flight over HTTP on the local network, on port 47800. It only reads:
+FlightDeck Link tells about the current flight over HTTP on the local network, on port 47800. It only reads:
 nothing here acts on the simulator.
 
 ## Access
@@ -14,7 +14,7 @@ Authorization: Bearer <token>
 The token is never accepted in the address, and no CORS header is sent: a web page cannot call the API.
 The link is not encrypted. Anyone already on the network could read the token, so never open the port on the router.
 
-The port and the token are kept in `%LOCALAPPDATA%\flight-api\settings.json`, read when the program starts. Delete the
+The port and the token are kept in `%LOCALAPPDATA%\flightdeck-link\settings.json`, read when the program starts. Delete the
 file to get a new token.
 
 ## The current flight
@@ -139,5 +139,5 @@ Fields, events and phases may be added to version 1: ignore those you do not kno
 A recorded flight can be served on any system, here ten times faster:
 
 ```
-FLIGHT_API_TOKEN=test cargo run --example replay -- vol-20261231-110312.csv 10
+FLIGHTDECK_TOKEN=test cargo run --example replay -- vol-20261231-110312.csv 10
 ```

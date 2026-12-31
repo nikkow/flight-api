@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "flight-api"
+name = "flightdeck-link"
 version = "0.1.0"
 dependencies = [
  "httparse",

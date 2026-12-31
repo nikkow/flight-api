@@ -60,7 +60,7 @@ impl Settings {
 #[cfg(windows)]
 pub fn load() -> io::Result<Settings> {
     let folder = std::env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    Settings::load(&Path::new(&folder).join("flight-api").join("settings.json"), random)
+    Settings::load(&Path::new(&folder).join("flightdeck-link").join("settings.json"), random)
 }
 
 #[cfg(windows)]
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn makes_a_token_once() {
-        let folder = std::env::temp_dir().join(format!("flight-api-settings-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("flightdeck-link-settings-{}", std::process::id()));
         let path = folder.join("settings.json");
         let made = Settings::load(&path, || Ok([0xAB; 16])).unwrap();
         assert_eq!((made.port, made.token.as_str()), (PORT, "ab".repeat(16).as_str()));

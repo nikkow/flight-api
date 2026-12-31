@@ -3,7 +3,7 @@
 
 #[cfg(windows)]
 fn main() {
-    flight_api::window::run();
+    flightdeck_link::window::run();
 }
 
 #[cfg(not(windows))]

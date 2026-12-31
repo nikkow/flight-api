@@ -1,6 +1,6 @@
 //! Serves a recorded flight as if it were flown now, to write a client without the simulator.
 //!
-//! `cargo run --example replay -- vol.csv [speed] [port]`, with the token in `FLIGHT_API_TOKEN`.
+//! `cargo run --example replay -- vol.csv [speed] [port]`, with the token in `FLIGHTDECK_TOKEN`.
 
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -8,16 +8,16 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs, process, thread};
 
-use flight_api::api::board::Board;
-use flight_api::api::server::{self, PORT};
-use flight_api::live::Live;
-use flight_api::plan::{Plan, Position, Waypoint};
-use flight_api::reading::Reading;
+use flightdeck_link::api::board::Board;
+use flightdeck_link::api::server::{self, PORT};
+use flightdeck_link::live::Live;
+use flightdeck_link::plan::{Plan, Position, Waypoint};
+use flightdeck_link::reading::Reading;
 
 fn main() {
     let arguments: Vec<String> = env::args().skip(1).collect();
-    let (Some(file), Ok(token)) = (arguments.first(), env::var("FLIGHT_API_TOKEN")) else {
-        eprintln!("FLIGHT_API_TOKEN=... replay <vol.csv> [speed] [port]");
+    let (Some(file), Ok(token)) = (arguments.first(), env::var("FLIGHTDECK_TOKEN")) else {
+        eprintln!("FLIGHTDECK_TOKEN=... replay <vol.csv> [speed] [port]");
         process::exit(2);
     };
     let speed: f64 = arguments.get(1).map_or(1.0, |speed| speed.parse().expect("a speed"));

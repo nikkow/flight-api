@@ -1,10 +1,10 @@
 [package]
-name = "flight-api"
+name = "flightdeck-link"
 version = "0.1.0"
 edition = "2024"
 description = "Tells about the current flight in Microsoft Flight Simulator, from FSUIPC"
 license = "GPL-3.0-only"
-repository = "https://github.com/nikkow/flight-api"
+repository = "https://github.com/nikkow/flightdeck-link"
 publish = false
 
 [target.'cfg(windows)'.dependencies]

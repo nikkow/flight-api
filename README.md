@@ -1,4 +1,4 @@
-# flight-api
+# FlightDeck Link
 
 A small Windows program that runs beside Microsoft Flight Simulator 2020 and tells about the
 current flight over HTTP on the local network: position, phase, path, time left. For a wall
@@ -10,7 +10,7 @@ Early work, not yet proven over a whole flight.
 
 Needs [FSUIPC7](https://fsuipc.com/fsuipc7/), the free version is enough.
 
-Open `flight-api.exe` beside the simulator. Its window shows everything it reads, the address of
+Open `flightdeck-link.exe` beside the simulator. Its window shows everything it reads, the address of
 the API, and a button that copies the access token. The first time, Windows asks whether to let
 it through the firewall: allow private networks only.
 
