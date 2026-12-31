@@ -18,7 +18,7 @@ Needs [FSUIPC7](https://fsuipc.com/fsuipc7/), the free version is enough.
 Take `flightdeck-link-<version>.exe` from the [releases](https://github.com/nikkow/flightdeck-link/releases).
 
 Open it beside the simulator. Its window sums up the flight and shows the
-address of the API; its buttons open the settings and the folder of the records, and show
+address of the API; its buttons open the settings and the folder of the recordings, and show
 everything the program reads. The first time, Windows asks whether to let
 it through the firewall: allow private networks only.
 
@@ -27,21 +27,16 @@ It installs nothing by itself. The settings also offer the pre-releases, or turn
 
 ## Settings
 
-- **Access**: whether a token is asked, shown or copied, and a new one. Without it, anyone on the network can read the flight.
-- **Network**: the port, and how often the flight is sent, from every second to every 10 seconds.
-- **Records**: whether flights are recorded, and in which folder.
-- **Updates**: whether to look for them at each start, pre-releases included or not.
-- **Language**: French, English or German. At first, the language of Windows, or English when it is another one.
-
-They apply at once.
+The token, the port, the recordings, the updates and the language are chosen in the window:
+[docs/settings.md](docs/settings.md) describes them.
 
 The API is described in [docs/api.md](docs/api.md).
 
-## Records
+## Recordings
 
 Leave the window open during the flight. The program writes a line per
-second in `vol-<date>.csv`, next to the program or in the folder of the settings, until the window is closed. The route of the
-flight plan is recorded, its folder names are not.
+second in `vol-<date>.csv`, next to the program or in the folder of the settings, until the window is closed. The route of
+the flight plan is recorded, its folder names are not.
 
 ## Build
 

@@ -1,7 +1,7 @@
 # The API, version 1
 
-FlightDeck Link tells about the current flight over HTTP on the local network, on port 47800. It only reads:
-nothing here acts on the simulator.
+FlightDeck Link tells about the current flight over HTTP on the local network, on port 47800 unless its
+[settings](settings.md) say otherwise. It only reads: nothing here acts on the simulator.
 
 ## Access
 
@@ -13,14 +13,13 @@ Authorization: Bearer <token>
 
 The token is never accepted in the address, and no CORS header is sent: a web page cannot call the API.
 
-The settings can also let the whole local network read the flight. No token is then needed, and one that is sent is
-ignored. The address called must be an IP address, a name without a dot, or a name ending in `.local`, `.lan`, `.home`,
-`.internal` or `.home.arpa`: otherwise a web page could reach the API under its own name.
+When "Ask for a token" is off in the settings, the whole local network can read the flight. No token is then needed, and one
+that is sent is ignored. The address called must be an IP address, a name without a dot, or a name ending in `.local`,
+`.lan`, `.home`, `.internal` or `.home.arpa`: otherwise a web page could reach the API under its own name.
 
 The link is not encrypted. Anyone already on the network could read the token, so never open the port on the router.
 
-The settings are kept in `%LOCALAPPDATA%\flightdeck-link\settings.json`. A change of the port, the token or the pace closes
-the connections: open them again.
+A change of the port, the token or the pace in the settings closes the connections: open them again.
 
 ## The current flight
 
