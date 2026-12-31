@@ -1,4 +1,4 @@
-//! Records what FSUIPC gives during a flight, to learn which values an aircraft fills.
+//! Follows the simulator, and records what FSUIPC gives when asked to.
 
 use std::fs::File;
 use std::io::{self, Write};
@@ -84,6 +84,35 @@ pub fn create(folder: &Path) -> io::Result<(String, Record<File>)> {
     Ok((name, record))
 }
 
+/// Where the readings go: a file, or nowhere.
+pub struct Records<W: Write> {
+    /// The name of the file, or why there is none.
+    pub name: String,
+    record: Option<Record<W>>,
+}
+
+impl<W: Write> Records<W> {
+    /// Records in the file called `name`.
+    pub fn into(name: String, record: Record<W>) -> Self {
+        Self { name, record: Some(record) }
+    }
+
+    /// Records nothing, because of `reason`.
+    pub fn none(reason: &str) -> Self {
+        Self {
+            name: reason.to_owned(),
+            record: None,
+        }
+    }
+
+    /// Adds a line, as [`Record::add`]. A full or unplugged disk ends the record, not the flight.
+    pub fn add(&mut self, time: Utc, sample: Result<(&[String], &str), &str>) {
+        if let Some(Err(error)) = self.record.as_mut().map(|record| record.add(time, sample)) {
+            *self = Self::none(&format!("arrêté : {error}"));
+        }
+    }
+}
+
 fn quoted(text: &str) -> String {
     if text.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", text.replace('"', "\"\""))
@@ -92,19 +121,11 @@ fn quoted(text: &str) -> String {
     }
 }
 
-/// Reads the simulator every second until `stop` is closed: adds a line to `record`, tells `board` about the
-/// flight, and gives `show` the flight summed up, with what writes the two columns of details when asked.
-///
-/// # Errors
-/// When the record cannot be written.
+/// Reads the simulator every second until `orders` is closed: adds a line to `records`, which an order replaces,
+/// tells `board` about the flight, and gives `show` the flight summed up, with what writes the two columns of
+/// details when asked.
 #[cfg(windows)]
-pub fn run<W: Write>(
-    file: &str,
-    mut record: Record<W>,
-    stop: &Receiver<()>,
-    board: &Board,
-    show: impl Fn(Summary, &dyn Fn() -> [Vec<Line>; 2]),
-) -> io::Result<()> {
+pub fn run<W: Write>(mut records: Records<W>, orders: &Receiver<Records<W>>, board: &Board, show: impl Fn(Summary, &dyn Fn() -> [Vec<Line>; 2])) {
     let ranges: Vec<_> = VALUES.iter().map(|value| value.range()).collect();
     let mut link: Option<Link> = None;
     let mut plan = PlanFile::default();
@@ -129,20 +150,24 @@ pub fn run<W: Write>(
                 let mut shown = sample.shown();
                 shown.extend(texts(&plan, &live));
                 let route = plan.plan().filter(|_| new_plan).map(route).unwrap_or_default();
-                record.add(Utc::at(now), Ok((&shown, &route)))?;
-                show(Summary::of(&live), &|| columns(file, &shown, &live));
+                records.add(Utc::at(now), Ok((&shown, &route)));
+                show(Summary::of(&live), &|| columns(&records.name, &shown, &live));
             }
             Err(error) => {
                 let change = live.observe(now, None, None);
                 board.publish(&live, change);
-                record.add(Utc::at(now), Err(&error.to_string()))?;
+                records.add(Utc::at(now), Err(&error.to_string()));
                 show(explain(error), &Default::default);
             }
         }
         // After a long wait for an answer, go on from now instead of catching up.
         next = (next + Duration::from_secs(1)).max(Instant::now());
-        if stop.recv_timeout(next.saturating_duration_since(Instant::now())) != Err(RecvTimeoutError::Timeout) {
-            return Ok(());
+        loop {
+            match orders.recv_timeout(next.saturating_duration_since(Instant::now())) {
+                Ok(other) => records = other,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
         }
     }
 }
@@ -197,6 +222,26 @@ mod tests {
     fn quotes_text_that_would_break_a_line() {
         assert_eq!(quoted("A320, \"neo\""), "\"A320, \"\"neo\"\"\"");
         assert_eq!(quoted("A320 neo"), "A320 neo");
+    }
+
+    #[test]
+    fn stops_recording_when_the_disk_is_full() {
+        // Takes the names of the columns, nothing after.
+        struct Full(bool);
+        impl Write for Full {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                if self.0 { Err(io::ErrorKind::StorageFull.into()) } else { Ok(bytes.len()) }
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.0 = true;
+                Ok(())
+            }
+        }
+        let mut records = Records::into("vol.csv".to_owned(), Record::new(Full(false)).unwrap());
+        records.add(Utc::at(0), Err("not running"));
+        assert_eq!(records.name, "vol.csv");
+        records.add(Utc::at(1), Err("not running"));
+        assert!(records.record.is_none() && records.name.starts_with("arrêté"), "{}", records.name);
     }
 
     #[test]

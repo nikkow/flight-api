@@ -5,8 +5,9 @@ use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED, ETO_OPAQUE, EndPaint, ExtTextOutW, FillRect,
-    GetStockObject, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT, TA_RIGHT, TRANSPARENT,
+    BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_NOPREFIX, DT_PATH_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED, ETO_OPAQUE, EndPaint,
+    ExtTextOutW, FillRect, GetStockObject, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT,
+    TA_RIGHT, TRANSPARENT,
 };
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
@@ -26,13 +27,21 @@ const LABEL_WIDTH: i32 = 128;
 /// Everything about the flight is above.
 pub const FLIGHT_HEIGHT: i32 = 172;
 
-const NIGHT: COLORREF = rgb(0x0C, 0x26, 0x32);
-const PANEL: COLORREF = rgb(0x16, 0x3B, 0x49);
-const LINE: COLORREF = rgb(0x1D, 0x43, 0x50);
-const IVORY: COLORREF = rgb(0xFB, 0xF3, 0xE3);
-const DIM: COLORREF = rgb(0x8F, 0xA9, 0xB1);
-const FAINT: COLORREF = rgb(0x5F, 0x7D, 0x87);
-const AMBER: COLORREF = rgb(0xF2, 0xA5, 0x41);
+pub const NIGHT: COLORREF = rgb(0x0C, 0x26, 0x32);
+pub const PANEL: COLORREF = rgb(0x16, 0x3B, 0x49);
+pub const LINE: COLORREF = rgb(0x1D, 0x43, 0x50);
+pub const IVORY: COLORREF = rgb(0xFB, 0xF3, 0xE3);
+pub const DIM: COLORREF = rgb(0x8F, 0xA9, 0xB1);
+pub const FAINT: COLORREF = rgb(0x5F, 0x7D, 0x87);
+pub const AMBER: COLORREF = rgb(0xF2, 0xA5, 0x41);
+/// Behind a warning.
+pub const EMBER: COLORREF = rgb(0x3A, 0x2F, 0x1C);
+
+/// The icons used, in the font of Windows' own.
+const CHECK: &str = "\u{e73e}";
+pub const SHOW: &str = "\u{e7b3}";
+pub const HIDE: &str = "\u{ed1a}";
+pub const RENEW: &str = "\u{e72c}";
 
 /// The colour of the title bar.
 pub static TITLE_BAR: COLORREF = NIGHT;
@@ -42,27 +51,28 @@ const fn rgb(red: u8, green: u8, blue: u8) -> COLORREF {
 }
 
 /// The fonts, which live as long as the program.
-struct Fonts {
-    title: usize,
-    text: usize,
+pub struct Fonts {
+    pub title: usize,
+    pub text: usize,
+    pub small: usize,
+    pub code: usize,
+    pub icons: usize,
 }
 
-fn fonts() -> &'static Fonts {
+pub fn fonts() -> &'static Fonts {
     static FONTS: OnceLock<Fonts> = OnceLock::new();
     FONTS.get_or_init(|| Fonts {
         title: font(30, 300, "Segoe UI"),
         text: font(14, 400, "Segoe UI"),
+        small: font(12, 400, "Segoe UI"),
+        code: font(13, 400, "Consolas"),
+        icons: font(15, 400, "Segoe MDL2 Assets"),
     })
 }
 
 fn font(height: i32, weight: i32, face: &str) -> usize {
     // SAFETY: the name ends with a zero and outlives the call.
     unsafe { CreateFontW(-scaled(height), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as usize }
-}
-
-/// The font of the buttons.
-pub fn text_font() -> HFONT {
-    fonts().text as HFONT
 }
 
 /// The real pixels of a size on this screen.
@@ -132,6 +142,7 @@ unsafe fn details(dc: HDC, columns: &[Vec<Line>; 2]) {
 // Beside the flight, seen only with the details.
 unsafe fn program(dc: HDC, updates: &Update, prereleases: bool) {
     let state = match updates {
+        Update::Unasked => "non vérifiées",
         Update::Checking => "vérification en cours",
         Update::Current => "à jour",
         Update::Available(version) => &format!("version {version} disponible"),
@@ -179,20 +190,98 @@ pub fn link(item: &DRAWITEMSTRUCT, text: &str) {
 
 /// Draws a button: a flat fill, lighter while it is pressed or chosen with the keyboard.
 pub fn button(item: &DRAWITEMSTRUCT, text: &str) {
-    let lit = item.itemState & (ODS_SELECTED | ODS_FOCUS) != 0;
-    fill(item.hDC, item.rcItem, if lit { LINE } else { PANEL });
-    let text = wide(text);
-    let mut area = item.rcItem;
-    // SAFETY: `item` is the one Windows gave; the text ends with a zero.
-    unsafe {
-        SelectObject(item.hDC, text_font());
-        SetBkMode(item.hDC, TRANSPARENT as i32);
-        SetTextColor(item.hDC, if item.itemState & ODS_SELECTED != 0 { AMBER } else { IVORY });
-        DrawTextW(item.hDC, text.as_ptr(), -1, &mut area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    face(item, fonts().text, text, false);
+}
+
+/// Draws the button to press first, or the choice made among several.
+pub fn main_button(item: &DRAWITEMSTRUCT, text: &str) {
+    face(item, fonts().text, text, true);
+}
+
+/// Draws a button with a picture from the font of Windows' own icons.
+pub fn icon_button(item: &DRAWITEMSTRUCT, icon: &str) {
+    face(item, fonts().icons, icon, false);
+}
+
+fn face(item: &DRAWITEMSTRUCT, font: usize, text: &str, is_main: bool) {
+    let has = |state| item.itemState & state != 0;
+    let is_lit = has(ODS_SELECTED | ODS_FOCUS);
+    let (back, color) = match is_main {
+        true if is_lit => (IVORY, NIGHT),
+        true => (AMBER, NIGHT),
+        false if has(ODS_DISABLED) => (PANEL, FAINT),
+        false => (if is_lit { LINE } else { PANEL }, if has(ODS_SELECTED) { AMBER } else { IVORY }),
+    };
+    fill(item.hDC, item.rcItem, back);
+    centered(item.hDC, font, color, item.rcItem, text);
+}
+
+/// Draws a box to tick, and what it is for.
+pub fn check(item: &DRAWITEMSTRUCT, is_on: bool, text: &str) {
+    let RECT { left, top, bottom, .. } = item.rcItem;
+    let square = |inset: i32| RECT {
+        left: left + inset,
+        top: top + inset,
+        right: left + (bottom - top) - inset,
+        bottom: bottom - inset,
+    };
+    let is_lit = item.itemState & (ODS_SELECTED | ODS_FOCUS) != 0;
+    let edge = match is_on {
+        _ if is_lit => IVORY,
+        true => AMBER,
+        false => FAINT,
+    };
+    fill(item.hDC, square(0), edge);
+    fill(item.hDC, square(scaled(1)), if is_on { AMBER } else { NIGHT });
+    if is_on {
+        centered(item.hDC, fonts().icons, NIGHT, square(0), CHECK);
+    }
+    let area = RECT {
+        left: left + scaled(26),
+        ..item.rcItem
+    };
+    // SAFETY: `item` is the one Windows gave.
+    unsafe { row(item.hDC, fonts().text, IVORY, area, text, false) };
+}
+
+/// Draws lines of advice beside an amber edge, the first one brighter.
+///
+/// # Safety
+/// `dc` is valid while painting.
+pub unsafe fn warning(dc: HDC, x: i32, y: i32, width: i32, lines: &[&str]) {
+    let height = 12 + 17 * lines.len() as i32;
+    fill(dc, area(x, y, width, height), EMBER);
+    fill(dc, area(x, y, 3, height), AMBER);
+    for (index, line) in lines.iter().enumerate() {
+        let place = area(x + 14, y + 6 + 17 * index as i32, width - 20, 17);
+        // SAFETY: as asked of the caller.
+        unsafe { row_on(dc, EMBER, fonts().small, if index == 0 { IVORY } else { DIM }, place, line, false) };
     }
 }
 
-fn fill(dc: HDC, area: RECT, color: COLORREF) {
+/// Writes in the middle of `area`, over what is there.
+pub fn centered(dc: HDC, font: usize, color: COLORREF, area: RECT, text: &str) {
+    write_over(dc, font, color, area, text, DT_CENTER);
+}
+
+/// Writes a path from the left of `area`. Too long, it loses its middle.
+pub fn file_path(dc: HDC, color: COLORREF, area: RECT, text: &str) {
+    write_over(dc, fonts().text, color, area, text, DT_PATH_ELLIPSIS);
+}
+
+fn write_over(dc: HDC, font: usize, color: COLORREF, mut area: RECT, text: &str, how: u32) {
+    let text = wide(text);
+    // SAFETY: `dc` is valid while painting; the text ends with a zero.
+    unsafe {
+        SelectObject(dc, font as HFONT);
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextAlign(dc, TA_LEFT);
+        SetTextColor(dc, color);
+        DrawTextW(dc, text.as_ptr(), -1, &mut area, how | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+}
+
+pub fn fill(dc: HDC, area: RECT, color: COLORREF) {
     // SAFETY: `dc` is valid while painting; the brush belongs to Windows.
     unsafe {
         SetDCBrushColor(dc, color);
@@ -200,14 +289,26 @@ fn fill(dc: HDC, area: RECT, color: COLORREF) {
     }
 }
 
-// The text and its background in one go: nothing flickers, without a buffer.
-unsafe fn row(dc: HDC, font: usize, color: COLORREF, area: RECT, text: &str, right: bool) {
+/// Draws the text and its background in one go: nothing flickers, without a buffer.
+///
+/// # Safety
+/// `dc` is valid while painting.
+pub unsafe fn row(dc: HDC, font: usize, color: COLORREF, area: RECT, text: &str, right: bool) {
+    // SAFETY: as asked of the caller.
+    unsafe { row_on(dc, NIGHT, font, color, area, text, right) };
+}
+
+/// As [`row`], over another colour than the window's.
+///
+/// # Safety
+/// `dc` is valid while painting.
+pub unsafe fn row_on(dc: HDC, back: COLORREF, font: usize, color: COLORREF, area: RECT, text: &str, right: bool) {
     let text: Vec<u16> = text.encode_utf16().collect();
     // SAFETY: `dc` is valid while painting; the length given is the text's.
     unsafe {
         SelectObject(dc, font as HFONT);
         SetTextColor(dc, color);
-        SetBkColor(dc, NIGHT);
+        SetBkColor(dc, back);
         SetTextAlign(dc, if right { TA_RIGHT } else { TA_LEFT });
         let x = if right { area.right } else { area.left };
         ExtTextOutW(dc, x, area.top, ETO_OPAQUE | ETO_CLIPPED, &area, text.as_ptr(), text.len() as u32, ptr::null());

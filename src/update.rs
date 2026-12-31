@@ -12,6 +12,8 @@ pub const PAGE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 /// What is known about newer versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
+    /// Not looked for, as the settings ask.
+    Unasked,
     Checking,
     Current,
     Available(String),
