@@ -19,7 +19,16 @@ pub struct Board(Mutex<State>);
 struct State {
     flight: Value,
     track: Value,
-    listeners: Vec<SyncSender<String>>,
+    listeners: Vec<SyncSender<Event>>,
+}
+
+/// News of the flight, ready to be sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The whole flight. Its phase is `null` outside a flight.
+    Flight { text: String, phase: Value },
+    /// A change of the path.
+    Path(String),
 }
 
 impl Board {
@@ -29,7 +38,10 @@ impl Board {
         let flight = live.flight_json();
         // Outside a flight, the sign of life is left to each connection.
         if !flight.is_null() || !state.flight.is_null() {
-            state.tell(flight_event(&flight));
+            state.tell(Event::Flight {
+                text: flight_event(&flight),
+                phase: flight["phase"].clone(),
+            });
         }
         state.flight = flight;
         match change {
@@ -37,13 +49,13 @@ impl Board {
             Change::None => {}
             Change::Point(point) => {
                 let event = json!({ "id": state.flight["id"], "point": point_json(point) });
-                state.tell(event_text("point", &event));
+                state.tell(Event::Path(event_text("point", &event)));
                 state.track = live.track_json();
             }
             Change::Whole => {
                 state.track = live.track_json();
                 let event = event_text("track", &state.track);
-                state.tell(event);
+                state.tell(Event::Path(event));
             }
         }
     }
@@ -59,7 +71,7 @@ impl Board {
     }
 
     /// The events that tell the whole state, then each new one as it comes.
-    pub fn listen(&self) -> (String, Receiver<String>) {
+    pub fn listen(&self) -> (String, Receiver<Event>) {
         let mut state = self.state();
         let mut first = flight_event(&state.flight);
         if !state.track.is_null() {
@@ -76,7 +88,7 @@ impl Board {
 }
 
 impl State {
-    fn tell(&mut self, event: String) {
+    fn tell(&mut self, event: Event) {
         self.listeners.retain(|listener| listener.try_send(event.clone()).is_ok());
     }
 }
@@ -106,7 +118,12 @@ mod tests {
         let mut reading = parked();
         let change = live.observe(0, Some(&reading), None);
         board.publish(&live, change);
-        let names = |events: &Receiver<String>| -> Vec<String> { events.try_iter().map(|event| event.lines().next().unwrap().to_owned()).collect() };
+        let names = |events: &Receiver<Event>| -> Vec<String> {
+            let text = |event| match event {
+                Event::Flight { text, .. } | Event::Path(text) => text,
+            };
+            events.try_iter().map(|event| text(event).lines().next().unwrap().to_owned()).collect()
+        };
         assert_eq!(names(&events), ["event: flight", "event: track"]);
 
         reading.ground_speed_kt = 20.0;

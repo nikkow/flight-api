@@ -1,7 +1,7 @@
 //! Reads the head of an HTTP request, from anyone on the network.
 
 use std::io::{self, Read};
-use std::net::TcpStream;
+use std::net::{Ipv4Addr, TcpStream};
 use std::time::{Duration, Instant};
 
 const MAX_HEAD: usize = 8 * 1024;
@@ -15,6 +15,8 @@ pub struct Request {
     /// Without what follows a `?`.
     pub path: String,
     pub token: Option<String>,
+    /// The name or address the client called, without the port.
+    pub host: String,
 }
 
 /// Why there is no request to answer.
@@ -76,13 +78,36 @@ impl Request {
             .and_then(|value| value.split_once(' '))
             .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
             .map(|(_, token)| token.trim().to_owned());
+        let host = parsed
+            .headers
+            .iter()
+            .find(|header| header.name.eq_ignore_ascii_case("host"))
+            .and_then(|header| std::str::from_utf8(header.value).ok())
+            .map(|host| without_port(host.trim()).to_owned())
+            .unwrap_or_default();
         let path = parsed.path.unwrap_or_default();
         Ok(Some(Self {
             method: parsed.method.unwrap_or_default().to_owned(),
             path: path.split('?').next().unwrap_or_default().to_owned(),
             token,
+            host,
         }))
     }
+
+    /// Whether the client called an address or a name of the local network.
+    ///
+    /// A web page can make its own public name lead here, and would then read the answers.
+    pub fn is_local(&self) -> bool {
+        const LOCAL: [&str; 5] = [".local", ".lan", ".home", ".internal", ".home.arpa"];
+        let host = self.host.to_ascii_lowercase();
+        !host.contains('.') || host.parse::<Ipv4Addr>().is_ok() || LOCAL.iter().any(|end| host.ends_with(end))
+    }
+}
+
+fn without_port(host: &str) -> &str {
+    host.rsplit_once(':')
+        .filter(|(_, port)| port.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(host, |(name, _)| name)
 }
 
 #[cfg(test)]
@@ -113,6 +138,20 @@ mod tests {
         assert_eq!(token("Authorization: Basic abc"), None);
         assert_eq!(token("Authorization: abc"), None);
         assert_eq!(token("X-Token: abc"), None);
+    }
+
+    #[test]
+    fn tells_the_local_network_from_a_public_name() {
+        let is_local = |host: &str| {
+            let head = format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            Request::parse(head.as_bytes()).unwrap().unwrap().is_local()
+        };
+        for host in ["192.168.1.50:47800", "192.168.1.50", "pc:47800", "PC.local", "localhost:47800", "pc.home.arpa"] {
+            assert!(is_local(host), "{host}");
+        }
+        for host in ["example.com:47800", "192.168.1.50.example.com", "local.example.com"] {
+            assert!(!is_local(host), "{host}");
+        }
     }
 
     #[test]

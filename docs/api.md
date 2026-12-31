@@ -5,17 +5,22 @@ nothing here acts on the simulator.
 
 ## Access
 
-Every request needs the token of the program, copied from its window:
+Every request needs the token of the program, copied from its settings:
 
 ```
 Authorization: Bearer <token>
 ```
 
 The token is never accepted in the address, and no CORS header is sent: a web page cannot call the API.
+
+The settings can also let the whole local network read the flight. No token is then needed, and one that is sent is
+ignored. The address called must be an IP address, a name without a dot, or a name ending in `.local`, `.lan`, `.home`,
+`.internal` or `.home.arpa`: otherwise a web page could reach the API under its own name.
+
 The link is not encrypted. Anyone already on the network could read the token, so never open the port on the router.
 
-The port and the token are kept in `%LOCALAPPDATA%\flightdeck-link\settings.json`, read when the program starts. Delete the
-file to get a new token.
+The settings are kept in `%LOCALAPPDATA%\flightdeck-link\settings.json`. A change of the port, the token or the pace closes
+the connections: open them again.
 
 ## The current flight
 
@@ -109,9 +114,9 @@ The connection stays open and tells what changes, as
 
 | Event | Data | When |
 |---|---|---|
-| `flight` | as `/v1/flight` | on connection, each second in flight, at least every 5 s otherwise |
-| `track` | as `/v1/flight/track` | on connection in flight, and whenever it changes as a whole: replace yours |
-| `point` | `{"id", "point": [lat, lon]}` | a point to add to `track` |
+| `flight` | as `/v1/flight` | on connection, in flight each second or at the pace of the settings (2, 5 or 10 s) and at each new `phase`, at least every 5 s otherwise |
+| `track` | as `/v1/flight/track` | on connection in flight, and whenever it changes as a whole, at the same pace: replace yours |
+| `point` | `{"id", "point": [lat, lon]}` | a point to add to `track`, at the same pace: several may come together |
 
 - 15 seconds without any event: the connection is dead, open another one.
 - Nothing missed is sent again. A new connection starts with the whole state.
@@ -125,6 +130,7 @@ The body is `{"error": "<reason>"}`.
 |---|---|
 | 400 | `bad_request` |
 | 401 | `bad_token` |
+| 403 | `bad_host`: without a token, only for the local network |
 | 404 | `no_flight`, `not_found` |
 | 405 | `bad_method`: only GET |
 | 431 | `too_long` |

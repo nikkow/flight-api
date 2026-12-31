@@ -13,6 +13,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
@@ -31,7 +32,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::api::board::Board;
-use crate::api::server;
+use crate::api::server::{Access, Server};
 use crate::details::Line;
 use crate::probe;
 use crate::settings::{self, Settings};
@@ -102,7 +103,8 @@ pub fn run() {
     };
 
     let board = Arc::new(Board::default());
-    let _ = ADDRESS.set(start_api(&board));
+    let (address, _server) = start_api(&board);
+    let _ = ADDRESS.set(address);
     // SAFETY: `window` is open.
     unsafe { InvalidateRect(window, ptr::null(), 0) };
     look_for_updates(window);
@@ -145,23 +147,26 @@ pub fn run() {
 }
 
 // Returns what to say about it. Without the API, the flight is still shown and recorded.
-fn start_api(board: &Arc<Board>) -> String {
+fn start_api(board: &Arc<Board>) -> (String, Option<Server>) {
     let Settings { port, token, prereleases } = match settings::load() {
         Ok(settings) => settings,
-        Err(error) => return format!("API arrêtée : réglages illisibles ({error})"),
+        Err(error) => return (format!("API arrêtée : réglages illisibles ({error})"), None),
     };
     PRERELEASES.store(prereleases, Ordering::Relaxed);
-    let listener = match TcpListener::bind(("0.0.0.0", port)) {
-        Ok(listener) => listener,
-        Err(error) => return format!("API arrêtée : port {port} indisponible ({error})"),
+    let access = Access {
+        token: Some(token.clone()),
+        every: Duration::from_secs(1),
     };
-    let _ = TOKEN.set(token.clone());
-    let board = Arc::clone(board);
-    thread::spawn(move || server::serve(&listener, &board, &token));
-    match local_address() {
+    let server = match TcpListener::bind(("0.0.0.0", port)).and_then(|listener| Server::start(listener, board, access)) {
+        Ok(server) => server,
+        Err(error) => return (format!("API arrêtée : port {port} indisponible ({error})"), None),
+    };
+    let _ = TOKEN.set(token);
+    let address = match local_address() {
         Some(address) => format!("http://{address}:{port}"),
         None => format!("Port {port}, PC hors réseau"),
-    }
+    };
+    (address, Some(server))
 }
 
 // Asks GitHub once, away from the window. The thread ends with the answer.

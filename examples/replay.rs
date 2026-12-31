@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs, process, thread};
 
 use flightdeck_link::api::board::Board;
-use flightdeck_link::api::server::{self, PORT};
+use flightdeck_link::api::server::{Access, PORT, Server};
 use flightdeck_link::live::Live;
 use flightdeck_link::plan::{Plan, Position, Waypoint};
 use flightdeck_link::reading::Reading;
@@ -27,8 +27,11 @@ fn main() {
     println!("Listening on port {port}");
 
     let board = Arc::new(Board::default());
-    let shared = Arc::clone(&board);
-    thread::spawn(move || server::serve(&listener, &shared, &token));
+    let access = Access {
+        token: Some(token),
+        every: Duration::from_secs(1),
+    };
+    let _server = Server::start(listener, &board, access).expect("an address");
 
     let mut lines = text.lines();
     let columns = split(lines.next().expect("the names of the columns"));
