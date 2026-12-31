@@ -26,7 +26,7 @@ use crate::api::server;
 use crate::probe;
 use crate::settings::{self, Settings};
 
-const TITLE: &str = "Flight API";
+const TITLE: &str = "FlightDeck Link";
 const WIDTH: i32 = 1_120;
 const HEIGHT: i32 = 600;
 const MARGIN: i32 = 16;
@@ -121,7 +121,7 @@ fn local_address() -> Option<String> {
 }
 
 fn open() -> Option<HWND> {
-    let class = wide("FlightApi");
+    let class = wide("FlightDeckLink");
     // SAFETY: every string ends with a zero and outlives the calls, and `handle` matches the
     // signature Windows expects.
     unsafe {

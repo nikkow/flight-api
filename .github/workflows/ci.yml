@@ -20,5 +20,5 @@ jobs:
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v7
         with:
-          name: flight-api
-          path: target/release/flight-api.exe
+          name: flightdeck-link
+          path: target/release/flightdeck-link.exe

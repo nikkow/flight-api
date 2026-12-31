@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn follows_the_file() {
-        let path = std::env::temp_dir().join(format!("flight-api-{}.pln", std::process::id()));
+        let path = std::env::temp_dir().join(format!("flightdeck-link-{}.pln", std::process::id()));
         fs::write(&path, PLAN).unwrap();
         let mut file = PlanFile::default();
         assert!(file.follow(path.to_str().unwrap()));

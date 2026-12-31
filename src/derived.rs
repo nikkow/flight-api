@@ -49,7 +49,7 @@ mod tests {
 
     #[test]
     fn writes_the_plan_and_the_flight() {
-        let path = std::env::temp_dir().join(format!("flight-api-derived-{}.pln", std::process::id()));
+        let path = std::env::temp_dir().join(format!("flightdeck-link-derived-{}.pln", std::process::id()));
         let text = "<DepartureID>LFPG</DepartureID><DepartureLLA>N49° 0' 36\",E2° 32' 52.8\",+0</DepartureLLA>\
             <DestinationID>EGLL</DestinationID><DestinationLLA>N51° 28' 12\",W0° 27' 36\",+0</DestinationLLA>";
         std::fs::write(&path, text).unwrap();
