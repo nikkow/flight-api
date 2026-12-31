@@ -1,4 +1,4 @@
-//! The port and the access token, kept in a file of the Windows user.
+//! The port, the access token and the channel of updates, kept in a file of the Windows user.
 
 use std::fs;
 use std::io;
@@ -16,6 +16,8 @@ const TOKEN_LEN: usize = 32;
 pub struct Settings {
     pub port: u16,
     pub token: String,
+    /// Whether pre-releases are offered as updates.
+    pub prereleases: bool,
 }
 
 impl Settings {
@@ -28,7 +30,11 @@ impl Settings {
             Ok(text) => Self::parse(&text).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let token = random()?.iter().map(|byte| format!("{byte:02x}")).collect();
-                let settings = Self { port: PORT, token };
+                let settings = Self {
+                    port: PORT,
+                    token,
+                    prereleases: false,
+                };
                 if let Some(folder) = path.parent() {
                     fs::create_dir_all(folder)?;
                 }
@@ -39,17 +45,29 @@ impl Settings {
         }
     }
 
+    /// Writes the settings at `path`.
+    ///
+    /// # Errors
+    /// When the file cannot be written: the one before is then left as it is.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let draft = path.with_extension("new");
+        fs::write(&draft, self.text())?;
+        fs::rename(draft, path)
+    }
+
     fn parse(text: &str) -> Option<Self> {
         let value: Value = serde_json::from_str(text).ok()?;
         let token = value["token"].as_str().filter(|token| token.len() >= TOKEN_LEN)?;
         Some(Self {
             port: u16::try_from(value["port"].as_u64()?).ok().filter(|&port| port > 0)?,
             token: token.to_owned(),
+            // Absent from the files of the first versions.
+            prereleases: value["prereleases"].as_bool().unwrap_or(false),
         })
     }
 
     fn text(&self) -> String {
-        format!("{:#}\n", json!({ "port": self.port, "token": self.token }))
+        format!("{:#}\n", json!({ "port": self.port, "token": self.token, "prereleases": self.prereleases }))
     }
 }
 
@@ -59,8 +77,22 @@ impl Settings {
 /// As [`Settings::load`].
 #[cfg(windows)]
 pub fn load() -> io::Result<Settings> {
+    Settings::load(&path()?, random)
+}
+
+/// Keeps the channel of updates for the next starts.
+///
+/// # Errors
+/// As [`Settings::load`] and [`Settings::save`].
+#[cfg(windows)]
+pub fn keep_channel(prereleases: bool) -> io::Result<()> {
+    Settings { prereleases, ..load()? }.save(&path()?)
+}
+
+#[cfg(windows)]
+fn path() -> io::Result<std::path::PathBuf> {
     let folder = std::env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    Settings::load(&Path::new(&folder).join("flightdeck-link").join("settings.json"), random)
+    Ok(Path::new(&folder).join("flightdeck-link").join("settings.json"))
 }
 
 #[cfg(windows)]
@@ -85,10 +117,20 @@ mod tests {
         assert_eq!((made.port, made.token.as_str()), (PORT, "ab".repeat(16).as_str()));
         assert_eq!(Settings::load(&path, || panic!("made twice")).unwrap(), made);
 
+        let changed = Settings { prereleases: true, ..made };
+        changed.save(&path).unwrap();
+        assert_eq!(Settings::load(&path, || panic!("made twice")).unwrap(), changed);
+
         fs::write(&path, "{\"port\": 0}").unwrap();
         assert!(Settings::load(&path, || panic!("overwritten")).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "{\"port\": 0}");
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn reads_the_files_of_the_first_versions() {
+        let text = format!("{{\"port\": 47800, \"token\": \"{}\"}}", "ab".repeat(16));
+        assert!(!Settings::parse(&text).unwrap().prereleases);
     }
 
     #[test]
