@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use windows_sys::Win32::Foundation::SIZE;
+use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
     GetTextExtentPoint32W, ReleaseDC, SelectObject, UpdateWindow,
@@ -37,6 +38,10 @@ fn picture(window: HWND) -> (i32, i32, Vec<u8>) {
     // SAFETY: every object is created, used and released here; `pixels` has the size asked for.
     unsafe {
         UpdateWindow(window);
+        // A window just resized is black where it grew, until Windows has shown it.
+        for _ in 0..3 {
+            DwmFlush();
+        }
         let mut area = draw::area(0, 0, 0, 0);
         GetWindowRect(window, &mut area);
         let (width, height) = (area.right - area.left, area.bottom - area.top);
@@ -218,6 +223,9 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
     PRERELEASES.store(true, Ordering::Relaxed);
     update(Update::Available("0.2.0-beta.1".to_owned()));
     let large = see("details");
+    // The bottom right corner is part of the details, inside the frame.
+    let corner = ((large.1 - draw::scaled(20)) * large.0 - draw::scaled(20)) as usize;
+    assert_eq!(large.2.as_chunks::<4>().0[corner][..3], [0x32, 0x26, 0x0C]);
     assert!(large.0 > small.0 && large.1 > small.1);
     toggle_details(window);
     screen().columns = Default::default();
