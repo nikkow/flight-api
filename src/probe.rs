@@ -23,6 +23,8 @@ use crate::plan::PlanFile;
 #[cfg(windows)]
 use crate::reading::Reading;
 #[cfg(windows)]
+use crate::summary::Summary;
+#[cfg(windows)]
 use crate::values::Sample;
 use crate::values::VALUES;
 
@@ -103,12 +105,18 @@ fn quoted(text: &str) -> String {
 }
 
 /// Reads the simulator every second until `stop` is closed: adds a line to `record`, tells `board` about the
-/// flight, and gives `show` the two columns to display.
+/// flight, and gives `show` the flight summed up, with what writes the two columns of details when asked.
 ///
 /// # Errors
 /// When the record cannot be written.
 #[cfg(windows)]
-pub fn run<W: Write>(file: &str, mut record: Record<W>, stop: &Receiver<()>, board: &Board, show: impl Fn([String; 2])) -> io::Result<()> {
+pub fn run<W: Write>(
+    file: &str,
+    mut record: Record<W>,
+    stop: &Receiver<()>,
+    board: &Board,
+    show: impl Fn(Summary, &dyn Fn() -> [String; 2]),
+) -> io::Result<()> {
     let ranges: Vec<_> = VALUES.iter().map(|value| value.range()).collect();
     let mut link: Option<Link> = None;
     let mut plan = PlanFile::default();
@@ -134,13 +142,13 @@ pub fn run<W: Write>(file: &str, mut record: Record<W>, stop: &Receiver<()>, boa
                 shown.extend(texts(&plan, &live));
                 let route = plan.plan().filter(|_| new_plan).map(route).unwrap_or_default();
                 record.add(Utc::at(now), Ok((&shown, &route)))?;
-                show(describe(file, &shown, record.given()));
+                show(Summary::of(&live), &|| describe(file, &shown, record.given()));
             }
             Err(error) => {
                 let change = live.observe(now, None, None);
                 board.publish(&live, change);
                 record.add(Utc::at(now), Err(&error.to_string()))?;
-                show([format!("Fichier : {file}\n\n{}", explain(error)), String::new()]);
+                show(explain(error), &|| [format!("Fichier : {file}"), String::new()]);
             }
         }
         // After a long wait for an answer, go on from now instead of catching up.
@@ -173,14 +181,16 @@ fn describe(file: &str, shown: &[String], given: &[bool]) -> [String; 2] {
 }
 
 #[cfg(windows)]
-fn explain(error: Error) -> String {
-    match error {
-        Error::NotRunning => "En attente de FSUIPC. Lancez MSFS et FSUIPC7.".to_owned(),
-        Error::AccessDenied => "Accès refusé : FSUIPC est lancé en administrateur.\nFermez cette fenêtre, puis clic droit sur le programme et\n« Exécuter en tant qu'administrateur ».".to_owned(),
-        Error::NoAnswer => "FSUIPC ne répond pas. C'est normal pendant un chargement.".to_owned(),
-        Error::BadAnswer => "FSUIPC a refusé la demande.".to_owned(),
-        Error::System(code) => format!("Erreur Windows {code}."),
-    }
+fn explain(error: Error) -> Summary {
+    let (title, detail) = match error {
+        Error::NotRunning => ("En attente", "Lancez Flight Simulator et FSUIPC7."),
+        // FSUIPC runs as administrator: Windows keeps other programs away from it.
+        Error::AccessDenied => ("Accès refusé", "Lancez ce programme en administrateur."),
+        Error::NoAnswer => ("Chargement", "FSUIPC7 ne répond pas encore."),
+        Error::BadAnswer => ("Erreur", "FSUIPC7 a refusé la demande."),
+        Error::System(code) => return Summary::message("Erreur", &format!("Erreur Windows {code}.")),
+    };
+    Summary::message(title, detail)
 }
 
 #[cfg(test)]
