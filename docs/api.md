@@ -1,30 +1,43 @@
 # The API, version 1
 
-FlightDeck Link tells about the current flight over HTTP on the local network, on port 47800 unless its
-[settings](settings.md) say otherwise. It only reads: nothing here acts on the simulator.
+This is the full list of what your app can ask, and of what it receives. If you have never used an API, begin with the
+[first steps](start.md).
+
+There are three addresses, all after the one shown in the window:
+
+| Address | What it gives |
+|---|---|
+| `/v1/flight` | the flight now: position, phase, aircraft, airports, time left |
+| `/v1/flight/track` | the path flown, and the rest of the flight plan, to draw them on a map |
+| `/v1/events` | the same two, sent to you as they change |
+
+To show the flight from time to time, ask for `/v1/flight`. To follow it live, use `/v1/events`.
+
+FlightDeck Link only reads: nothing here can act on the simulator.
 
 ## Access
 
-Every request needs the token of the program, copied from its settings:
+Send the token of the [settings](settings.md) with every request, in a header named `Authorization`. A header is a line of
+information that goes with the request, beside its address:
 
 ```
-Authorization: Bearer <token>
+Authorization: Bearer YOUR_TOKEN
 ```
 
-The token is never accepted in the address, and no CORS header is sent: a web page cannot call the API.
+The token never goes in the address itself: it would be refused there.
 
-When "Ask for a token" is off in the settings, the whole local network can read the flight. No token is then needed, and one
-that is sent is ignored. The address called must be an IP address, a name without a dot, or a name ending in `.local`,
-`.lan`, `.home`, `.internal` or `.home.arpa`: otherwise a web page could reach the API under its own name.
-
-The link is not encrypted. Anyone already on the network could read the token, so never open the port on the router.
-
-A change of the port, the token or the pace in the settings closes the connections: open them again.
+- **Web pages** cannot call the API. Browsers only allow it when the program agrees (with CORS headers), and FlightDeck Link
+  does not, so that a site you visit cannot read your flight.
+- **Without a token**, when "Ask for a token" is off in the settings, call the API by its IP address (`192.168.1.50`), by a
+  name without a dot (`my-pc`), or by a name ending in `.local`, `.lan`, `.home`, `.internal` or `.home.arpa`. Any other name
+  is refused.
+- **Stay at home.** What is sent is not encrypted, and someone on your network could read the token. Never open the port on your
+  router to reach the API from the Internet.
 
 ## The current flight
 
 ```
-curl -H "Authorization: Bearer $TOKEN" http://192.168.1.50:47800/v1/flight
+curl.exe -H "Authorization: Bearer YOUR_TOKEN" http://192.168.1.50:47800/v1/flight
 ```
 
 ```json
@@ -54,25 +67,29 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.50:47800/v1/flight
 }
 ```
 
-Outside a flight, the answer is `{"flight": null}`, with the same status 200.
+Outside a flight, the answer is `{"flight": null}`. It is not an error: there is just no flight to tell about.
 
 | Field | Content |
 |---|---|
-| `id` | changes with each flight |
+| `id` | the name of this flight: when it changes, another flight has begun |
 | `phase` | see below |
 | `paused` | the simulator is paused |
-| `started_at` | when the aircraft was loaded, UTC |
-| `departed_at` | when it first moved, UTC, or `null` |
-| `position` | degrees, feet, knots; the heading is true, not magnetic |
+| `started_at` | when the aircraft was loaded, in universal time (UTC) |
+| `departed_at` | when it first moved, in universal time, or `null` before that |
+| `position` | latitude and longitude in degrees, altitude in feet, speed over the ground in knots, and heading in degrees from true north (not magnetic) |
 | `aircraft` | the name of its type, or of its livery when the type is unknown, or `null` |
-| `aircraft_type` | ICAO code, or `null` when unknown |
+| `aircraft_type` | the short code of the type used in aviation (ICAO), such as `B78X`, or `null` when unknown |
 | `airline`, `flight_number` | as the aircraft fills them, or `null` |
 | `departure`, `destination` | from the flight plan loaded in the simulator, or `null`; `name` is `null` for an unknown airport |
-| `distance_left_nm` | along the route, 0 once landed at the destination, or `null` |
-| `remaining_s` | an estimate in real seconds, the simulation rate included, or `null` |
+| `distance_left_nm` | nautical miles left along the route, 0 once landed at the destination, or `null` |
+| `remaining_s` | estimated seconds left, or `null`; if you speed up time in the simulator, it is taken into account |
 
-What is unknown is `null`, never an empty text or 0. Time left is a duration because the simulator has its own clock:
-add it to yours for an arrival time.
+`null` means "unknown". Your app must expect it: without a flight plan, for example, `destination` is `null`.
+
+To show an arrival time, add `remaining_s` to the current time of your own device. The clock of the simulator may show another
+time altogether.
+
+The `phase` is one of these:
 
 | Phase | Meaning |
 |---|---|
@@ -82,12 +99,12 @@ add it to yours for an arrival time.
 | `arrived` | landed, then parking brake set or engines off for 30 s |
 | `interrupted` | back to the menu, or simulator closed |
 
-A flight that has arrived or was interrupted is given for 5 more minutes, then `null`.
+Once a flight has arrived or was interrupted, you still receive it for 5 minutes. Then the answer is `null`.
 
 ## The path
 
 ```
-curl -H "Authorization: Bearer $TOKEN" http://192.168.1.50:47800/v1/flight/track
+curl.exe -H "Authorization: Bearer YOUR_TOKEN" http://192.168.1.50:47800/v1/flight/track
 ```
 
 ```json
@@ -98,51 +115,106 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.50:47800/v1/flight/track
 }
 ```
 
-`track` is the path flown, the oldest point first, from the first movement. `ahead` is what is left of the plan, the
-destination last, and is empty without a plan or after landing. Points are `[latitude, longitude]`. Outside a flight: 404
-`no_flight`.
+Each point is a pair, latitude then longitude. Join the points to draw a line on a map.
+
+- `track` is the path already flown, from the first movement to now.
+- `ahead` is the rest of the flight plan, up to the destination. It is empty without a plan, or after landing.
+
+Outside a flight, the answer is the error `no_flight`, with the status 404.
 
 ## Events
 
+With the two addresses above, your app has to ask again each time. Here it asks once, the connection stays open, and FlightDeck
+Link sends the news as it comes. Try it: the lines keep coming until you press Ctrl+C.
+
 ```
-curl -N -H "Authorization: Bearer $TOKEN" http://192.168.1.50:47800/v1/events
+curl.exe -N -H "Authorization: Bearer YOUR_TOKEN" http://192.168.1.50:47800/v1/events
 ```
 
-The connection stays open and tells what changes, as
-[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html):
+Each piece of news is an event: a line with its name, a line with its data, then an empty line.
 
-| Event | Data | When |
+```
+event: point
+data: {"id":"20261231-125035","point":[48.998392,2.603166]}
+```
+
+This format is called [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events). Many languages
+have a library for it. In Python, this is enough:
+
+```python
+import json
+import urllib.request
+
+ADDRESS = "http://192.168.1.50:47800"
+TOKEN = "YOUR_TOKEN"
+
+question = urllib.request.Request(
+    ADDRESS + "/v1/events",
+    headers={"Authorization": "Bearer " + TOKEN},
+)
+with urllib.request.urlopen(question, timeout=15) as news:
+    for line in news:
+        name, _, value = line.decode().strip().partition(": ")
+        if name == "event":
+            event = value
+        elif name == "data" and event == "flight":
+            flight = json.loads(value)["flight"]
+            print(flight["phase"] if flight else "No flight")
+```
+
+There are three events:
+
+| Event | What it holds | What to do with it |
 |---|---|---|
-| `flight` | as `/v1/flight` | on connection, in flight each second or at the pace of the settings (2, 5 or 10 s) and at each new `phase`, at least every 5 s otherwise |
-| `track` | as `/v1/flight/track` | on connection in flight, and whenever it changes as a whole, at the same pace: replace yours |
-| `point` | `{"id", "point": [lat, lon]}` | a point to add to `track`, at the same pace: several may come together |
+| `flight` | the same as `/v1/flight` | replace the flight you show |
+| `track` | the same as `/v1/flight/track` | replace the whole path you show |
+| `point` | one new point of the path | add it at the end of `track` |
 
-- 15 seconds without any event: the connection is dead, open another one.
-- Nothing missed is sent again. A new connection starts with the whole state.
-- When `flight` is `null`, drop the track.
+You receive the whole state when you connect. In flight, news then comes every second, or at the pace chosen in the settings.
+At other times, `flight` comes at least every 5 seconds, even when nothing changes, to show that the connection is alive.
+
+Three rules make a reliable app:
+
+- If nothing comes for 15 seconds, the connection is lost: open a new one. The example above stops with an error in this case.
+- After a cut, do not look for what you missed: the new connection starts with the whole state again.
+- When `flight` is `null`, erase the path too.
+
+A change of the token, the port or the pace in the settings also closes the connection.
 
 ## Errors
 
-The body is `{"error": "<reason>"}`.
+When something is wrong, the answer has a status other than 200, and says why: `{"error": "bad_token"}`.
 
-| Status | Reason |
-|---|---|
-| 400 | `bad_request` |
-| 401 | `bad_token` |
-| 403 | `bad_host`: without a token, only for the local network |
-| 404 | `no_flight`, `not_found` |
-| 405 | `bad_method`: only GET |
-| 431 | `too_long` |
-| 503 | `too_many_clients`: 8 connections at most |
+| Status | Error | What it means |
+|---|---|---|
+| 400 | `bad_request` | the request is not written as HTTP asks |
+| 401 | `bad_token` | the token is missing or wrong: copy it again from the settings |
+| 403 | `bad_host` | without a token, the API must be called by its IP address or a local name: see [Access](#access) |
+| 404 | `no_flight` | there is no path to give outside a flight |
+| 404 | `not_found` | this address does not exist: check its spelling |
+| 405 | `bad_method` | only GET requests are answered |
+| 431 | `too_long` | the headers of the request are too long |
+| 503 | `too_many_clients` | 8 connections are already open: close one |
 
 ## Changes to come
 
-Fields, events and phases may be added to version 1: ignore those you do not know. Anything else would become `/v2`.
+Version 1 may receive new fields, new events and new phases. Write your app so that it ignores those it does not know, and it
+will keep working. A change that could break it would get a new address, starting with `/v2`.
 
 ## Without the simulator
 
-A recorded flight can be served on any system, here ten times faster:
+You can replay a recorded flight to work on your app, on any computer. This needs the source code of FlightDeck Link and
+[Rust](https://www.rust-lang.org/tools/install), the language it is written in. In the folder of the source code, on a Mac or on
+Linux:
 
 ```
 FLIGHTDECK_TOKEN=test cargo run --example replay -- vol-20261231-110312.csv 10
 ```
+
+In PowerShell, on Windows:
+
+```
+$env:FLIGHTDECK_TOKEN="test"; cargo run --example replay -- vol-20261231-110312.csv 10
+```
+
+The token is then `test`, and `10` replays the flight ten times faster.

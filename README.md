@@ -30,7 +30,10 @@ It installs nothing by itself. The settings also offer the pre-releases, or turn
 The token, the port, the recordings, the updates and the language are chosen in the window:
 [docs/settings.md](docs/settings.md) describes them.
 
-The API is described in [docs/api.md](docs/api.md).
+## Your app
+
+[docs/start.md](docs/start.md) goes from a first try in a browser to a first program.
+[docs/api.md](docs/api.md) describes everything the API gives.
 
 ## Recordings
 
