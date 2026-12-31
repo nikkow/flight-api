@@ -15,19 +15,22 @@ public static class Screen {
         public int BitsPerPixel, Width, Height, Flags, Frequency;
         public int IcmMethod, IcmIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
     }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string device, int index, ref Mode mode);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettingsW(ref Mode mode, int flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int index, ref Mode mode);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsW(ref Mode mode, int flags);
     [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(int action, int value, IntPtr pointer, int flags);
+
+    public static string Enlarge() {
+        var mode = new Mode { Size = (short)Marshal.SizeOf(typeof(Mode)) };
+        var largest = mode;
+        for (var index = 0; EnumDisplaySettingsW(null, index, ref mode); index++) {
+            if (mode.Width * mode.Height > largest.Width * largest.Height) largest = mode;
+        }
+        return largest.Width + " x " + largest.Height + ", answer " + ChangeDisplaySettingsW(ref largest, 0);
+    }
 }
 '@
 
-$mode = New-Object Screen+Mode
-$mode.Size = [Runtime.InteropServices.Marshal]::SizeOf($mode)
-$largest = $mode
-for ($index = 0; [Screen]::EnumDisplaySettingsW($null, $index, [ref]$mode); $index++) {
-    if ($mode.Width * $mode.Height -gt $largest.Width * $largest.Height) { $largest = $mode }
-}
-"Screen: $($largest.Width) x $($largest.Height), answer $([Screen]::ChangeDisplaySettingsW([ref]$largest, 0))"
+"Screen: $([Screen]::Enlarge())"
 
 # SPI_SETLOGICALDPIOVERRIDE: steps above the recommended scale, 4 being 200 %.
 $asked = 'Add-Type -Name Dpi -Namespace Win -MemberDefinition ''[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern uint GetDpiForSystem();''; [void][Win.Dpi]::SetProcessDPIAware(); [Win.Dpi]::GetDpiForSystem()'
