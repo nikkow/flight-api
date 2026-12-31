@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use crate::ahead::Ahead;
 use crate::aircraft::known_type;
+use crate::airports::airport_name;
 use crate::estimate::{self, Aircraft};
 use crate::flight::{Flight, Flights};
 use crate::plan::{Plan, Position, Waypoint};
@@ -138,6 +139,7 @@ impl Live {
         let point = end(&plan.route).filter(|point| point.ident == *ident(plan))?;
         Some(json!({
             "ident": point.ident,
+            "name": airport_name(&point.ident),
             "lat": rounded(point.position.latitude, 6),
             "lon": rounded(point.position.longitude, 6),
         }))
@@ -202,7 +204,10 @@ mod tests {
         assert_eq!(flight["phase"], "gate");
         assert_eq!(flight["departed_at"], Value::Null);
         assert_eq!((&flight["aircraft"], &flight["aircraft_type"]), (&json!("Boeing 787-10"), &json!("B78X")));
-        assert_eq!(flight["departure"], json!({"ident": "LFPG", "lat": 49.01, "lon": 2.55}));
+        assert_eq!(
+            flight["departure"],
+            json!({"ident": "LFPG", "name": "Charles de Gaulle", "lat": 49.01, "lon": 2.55})
+        );
         assert_eq!(flight["destination"]["ident"], "EGLL");
         assert!((190.0..200.0).contains(&flight["distance_left_nm"].as_f64().unwrap()));
         assert!(flight["remaining_s"].as_i64().unwrap() > 1_800);
