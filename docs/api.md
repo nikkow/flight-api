@@ -64,7 +64,7 @@ Outside a flight, the answer is `{"flight": null}`, with the same status 200.
 | `aircraft_type` | ICAO code, or `null` when unknown |
 | `airline`, `flight_number` | as the aircraft fills them, or `null` |
 | `departure`, `destination` | from the flight plan loaded in the simulator, or `null`; `name` is `null` for an unknown airport |
-| `distance_left_nm` | along the route, or `null` |
+| `distance_left_nm` | along the route, 0 once landed at the destination, or `null` |
 | `remaining_s` | an estimate in real seconds, the simulation rate included, or `null` |
 
 What is unknown is `null`, never an empty text or 0. Time left is a duration because the simulator has its own clock:
