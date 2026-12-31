@@ -16,9 +16,28 @@ jobs:
       - run: rustup update stable --no-self-update && rustup component add clippy rustfmt
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: mkdir captures
       - run: cargo test --locked
+        env:
+          FLIGHTDECK_CAPTURES: ${{ github.workspace }}/captures
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v7
         with:
           name: flightdeck-link
           path: target/release/flightdeck-link.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: captures
+          path: captures
+      - name: Measure what the program uses while it waits for the simulator
+        run: |
+          $program = Start-Process target/release/flightdeck-link.exe -PassThru
+          Start-Sleep 5
+          $program.Refresh()
+          $before = $program.TotalProcessorTime.TotalMilliseconds
+          Start-Sleep 30
+          $program.Refresh()
+          if ($program.HasExited) { throw "The program stopped" }
+          "Processor: {0} ms in 30 s" -f ($program.TotalProcessorTime.TotalMilliseconds - $before)
+          "Memory: {0:N1} MB private, {1:N1} MB in use" -f ($program.PrivateMemorySize64 / 1MB), ($program.WorkingSet64 / 1MB)
+          Stop-Process $program
