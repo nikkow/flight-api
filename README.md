@@ -15,8 +15,9 @@ Early work, not yet proven over a whole flight.
 
 Needs [FSUIPC7](https://fsuipc.com/fsuipc7/), the free version is enough.
 
-Open `flightdeck-link.exe` beside the simulator. Its window shows everything it reads, the address of
-the API, and a button that copies the access token. The first time, Windows asks whether to let
+Open `flightdeck-link.exe` beside the simulator. Its window sums up the flight and shows the
+address of the API; its buttons copy the access token, open the folder of the records, and show
+everything the program reads. The first time, Windows asks whether to let
 it through the firewall: allow private networks only.
 
 The API is described in [docs/api.md](docs/api.md).
