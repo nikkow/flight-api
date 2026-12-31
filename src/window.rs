@@ -17,7 +17,7 @@ use std::thread;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
-use windows_sys::Win32::Graphics::Gdi::{HDC, InvalidateRect};
+use windows_sys::Win32::Graphics::Gdi::{HDC, InvalidateRect, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow};
 use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
@@ -26,16 +26,18 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, IDC_ARROW,
     IsDialogMessageW, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOZORDER, SetProcessDPIAware, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND,
-    WM_PAINT, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    SWP_NOMOVE, SWP_NOZORDER, SetProcessDPIAware, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY, WM_DRAWITEM,
+    WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::api::board::Board;
 use crate::details::Line;
+use crate::language::Language;
 use crate::probe::{self, Records};
 use crate::settings::{self, Settings};
 use crate::summary::Summary;
 use crate::update::{self, Update, VERSION};
+use crate::words::Words;
 use draw::{DETAILED, HEIGHT, MARGIN, WIDTH};
 use program::{Program, Reading};
 
@@ -47,7 +49,12 @@ const SETTINGS_ID: i32 = 10;
 const FOLDER_ID: i32 = 11;
 const DETAILS_ID: i32 = 12;
 const UPDATE_ID: i32 = 13;
-const BUTTONS: [(i32, &str, i32); 3] = [(SETTINGS_ID, "Réglages", 90), (FOLDER_ID, "Enregistrements", 116), (DETAILS_ID, "Détails", 76)];
+/// Each button, its words and its width.
+const BUTTONS: [(i32, Text, i32); 3] = [
+    (SETTINGS_ID, |words| words.settings, 104),
+    (FOLDER_ID, |words| words.records, 120),
+    (DETAILS_ID, |words| words.details, 76),
+];
 
 const REFRESH: u32 = WM_APP;
 const UPDATED: u32 = WM_APP + 1;
@@ -55,6 +62,9 @@ const UPDATED: u32 = WM_APP + 1;
 const ICON_ID: usize = 1;
 // CF_UNICODETEXT
 const CLIPBOARD_TEXT: u32 = 13;
+
+/// A text of the window, in the language given.
+type Text = fn(&Words) -> &'static str;
 
 /// What the recording thread wants shown.
 #[derive(Default, PartialEq)]
@@ -65,6 +75,8 @@ struct Screen {
 }
 
 static SCREEN: LazyLock<Mutex<Screen>> = LazyLock::new(Mutex::default);
+/// The language of the window.
+static LANGUAGE: LazyLock<Mutex<Language>> = LazyLock::new(|| Mutex::new(Language::of_windows()));
 static DETAILS: AtomicBool = AtomicBool::new(false);
 static UPDATES: Mutex<Update> = Mutex::new(Update::Unasked);
 /// Whether the pre-releases counted, the last time newer versions were looked for.
@@ -84,10 +96,15 @@ fn updates() -> MutexGuard<'static, Update> {
     UPDATES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The words of the language in use.
+fn words() -> &'static Words {
+    LANGUAGE.lock().unwrap_or_else(PoisonError::into_inner).words()
+}
+
 /// Shows the window, serves the flight and records it until the window is closed.
 pub fn run() {
     let Some(window) = open() else {
-        return complain(ptr::null_mut(), "Impossible d'ouvrir la fenêtre.");
+        return complain(ptr::null_mut(), words().no_window);
     };
     let board = Arc::new(Board::default());
     let (Reading { records, orders }, closing) = start(window, &board);
@@ -106,7 +123,7 @@ pub fn run() {
             // SAFETY: a posted message carries no pointer; a closed window only makes it fail.
             unsafe { PostMessageW(address as HWND, REFRESH, 0, 0) };
         };
-        probe::run(records, &orders, &board, show);
+        probe::run(records, &orders, &board, words, show);
     });
 
     // SAFETY: `message` is valid for the calls; the loop ends with the window.
@@ -137,6 +154,7 @@ fn start(window: HWND, board: &Arc<Board>) -> (Reading, Option<Sender<Records<Fi
             } = *program.settings();
             PRERELEASES.store(prereleases, Ordering::Relaxed);
             ADDRESS.set(program.address());
+            speak(window, program.settings().spoken());
             PROGRAM.set(Some(program));
             if looks_for_updates {
                 look_for_updates(window, prereleases);
@@ -144,7 +162,7 @@ fn start(window: HWND, board: &Arc<Board>) -> (Reading, Option<Sender<Records<Fi
             (reading, None, problem)
         }
         Err(error) => {
-            ADDRESS.set(format!("API arrêtée : réglages illisibles ({error})"));
+            ADDRESS.set((words().api_unreadable)(&error.to_string()));
             let (records, problem) = program::records_or_none(&Settings::new(String::new()));
             let (closing, orders) = channel();
             (Reading { records, orders }, Some(closing), problem)
@@ -153,9 +171,21 @@ fn start(window: HWND, board: &Arc<Board>) -> (Reading, Option<Sender<Records<Fi
     // SAFETY: `window` is open.
     unsafe { InvalidateRect(window, ptr::null(), 0) };
     if let Some(problem) = problem {
-        complain(window, &format!("{problem}\n\nLe vol reste suivi, sans être enregistré."));
+        complain(window, &(words().not_recorded)(&problem));
     }
     (reading, closing)
+}
+
+// Changes the language of the window. The flight follows with the next reading, a second later at most.
+fn speak(window: HWND, language: Language) {
+    *LANGUAGE.lock().unwrap_or_else(PoisonError::into_inner) = language;
+    // SAFETY: `window` is open, and each text ends with a zero.
+    unsafe {
+        for (id, text, _) in BUTTONS {
+            SetWindowTextW(GetDlgItem(window, id), wide(text(words())).as_ptr());
+        }
+        RedrawWindow(window, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
 }
 
 fn open_settings(window: HWND) {
@@ -164,7 +194,7 @@ fn open_settings(window: HWND) {
         Some(settings) => {
             preferences::open(window, &settings);
         }
-        None => complain(window, "Le fichier des réglages est illisible. Supprimez-le, puis relancez le programme."),
+        None => complain(window, words().settings_unreadable),
     }
 }
 
@@ -178,15 +208,16 @@ fn apply(settings: Settings) -> Result<(), String> {
 
 // The settings may have changed, or a version been looked for with a choice given up since.
 fn settings_closed(window: HWND) {
-    let Some((address, prereleases)) = PROGRAM.with_borrow(|program| Some((program.as_ref()?.address(), program.as_ref()?.settings().prereleases))) else {
-        return;
-    };
+    let chosen = PROGRAM.with_borrow(|program| {
+        let program = program.as_ref()?;
+        Some((program.address(), program.settings().prereleases, program.settings().spoken()))
+    });
+    let Some((address, prereleases, language)) = chosen else { return };
     ADDRESS.set(address);
+    speak(window, language);
     if PRERELEASES.load(Ordering::Relaxed) != prereleases {
         look_for_updates(window, prereleases);
     }
-    // SAFETY: `window` is open.
-    unsafe { InvalidateRect(window, ptr::null(), 0) };
 }
 
 // Asks GitHub once, away from the window. The thread ends with the answer.
@@ -274,7 +305,7 @@ fn open() -> Option<HWND> {
         let mut x = MARGIN;
         for (id, text, width) in BUTTONS {
             let area = draw::area(x, 216, width, 30);
-            child("BUTTON", text, WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32, id, area);
+            child("BUTTON", text(words()), WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32, id, area);
             x += width + 8;
         }
         let area = draw::area(MARGIN, 254, WIDTH - 2 * MARGIN, 22);
@@ -361,12 +392,12 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
 fn draw_button(item: &DRAWITEMSTRUCT) {
     match item.CtlID as i32 {
         UPDATE_ID => match &*updates() {
-            Update::Available(version) => draw::link(item, &format!("Version {version} disponible : ouvrir la page")),
-            _ => draw::link(item, &format!("Version {VERSION}")),
+            Update::Available(version) => draw::link(item, &(words().open_page)(version)),
+            _ => draw::link(item, &format!("{} {VERSION}", words().version)),
         },
         other => {
             if let Some((_, text, _)) = BUTTONS.into_iter().find(|(id, ..)| *id == other) {
-                draw::button(item, text);
+                draw::button(item, text(words()));
             }
         }
     }

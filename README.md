@@ -31,6 +31,7 @@ It installs nothing by itself. The settings also offer the pre-releases, or turn
 - **Network**: the port, and how often the flight is sent, from every second to every 10 seconds.
 - **Records**: whether flights are recorded, and in which folder.
 - **Updates**: whether to look for them at each start, pre-releases included or not.
+- **Language**: French, English or German. At first, the language of Windows, or English when it is another one.
 
 They apply at once.
 

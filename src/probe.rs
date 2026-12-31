@@ -29,6 +29,7 @@ use crate::summary::Summary;
 #[cfg(windows)]
 use crate::values::Sample;
 use crate::values::VALUES;
+use crate::words::Words;
 
 /// The record of a flight: a CSV file with a line per second.
 pub struct Record<W: Write> {
@@ -84,31 +85,54 @@ pub fn create(folder: &Path) -> io::Result<(String, Record<File>)> {
     Ok((name, record))
 }
 
+/// The name of the file the readings go to, or why there is none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    File(String),
+    /// As the settings ask.
+    Off,
+    /// The file cannot be made, for this reason.
+    Refused(String),
+    /// The file could not take any more, for this reason.
+    Stopped(String),
+}
+
+impl Target {
+    /// The target in the words of the window.
+    pub fn told(&self, words: &Words) -> String {
+        match self {
+            Self::File(name) => name.clone(),
+            Self::Off => words.record_off.to_owned(),
+            Self::Refused(reason) => (words.folder_refused)(reason),
+            Self::Stopped(reason) => (words.record_stopped)(reason),
+        }
+    }
+}
+
 /// Where the readings go: a file, or nowhere.
 pub struct Records<W: Write> {
-    /// The name of the file, or why there is none.
-    pub name: String,
+    pub target: Target,
     record: Option<Record<W>>,
 }
 
 impl<W: Write> Records<W> {
     /// Records in the file called `name`.
     pub fn into(name: String, record: Record<W>) -> Self {
-        Self { name, record: Some(record) }
+        Self {
+            target: Target::File(name),
+            record: Some(record),
+        }
     }
 
-    /// Records nothing, because of `reason`.
-    pub fn none(reason: &str) -> Self {
-        Self {
-            name: reason.to_owned(),
-            record: None,
-        }
+    /// Records nothing, as `target` tells.
+    pub fn none(target: Target) -> Self {
+        Self { target, record: None }
     }
 
     /// Adds a line, as [`Record::add`]. A full or unplugged disk ends the record, not the flight.
     pub fn add(&mut self, time: Utc, sample: Result<(&[String], &str), &str>) {
         if let Some(Err(error)) = self.record.as_mut().map(|record| record.add(time, sample)) {
-            *self = Self::none(&format!("arrêté : {error}"));
+            *self = Self::none(Target::Stopped(error.to_string()));
         }
     }
 }
@@ -123,9 +147,15 @@ fn quoted(text: &str) -> String {
 
 /// Reads the simulator every second until `orders` is closed: adds a line to `records`, which an order replaces,
 /// tells `board` about the flight, and gives `show` the flight summed up, with what writes the two columns of
-/// details when asked.
+/// details when asked, in the `words` of the moment.
 #[cfg(windows)]
-pub fn run<W: Write>(mut records: Records<W>, orders: &Receiver<Records<W>>, board: &Board, show: impl Fn(Summary, &dyn Fn() -> [Vec<Line>; 2])) {
+pub fn run<W: Write>(
+    mut records: Records<W>,
+    orders: &Receiver<Records<W>>,
+    board: &Board,
+    words: impl Fn() -> &'static Words,
+    show: impl Fn(Summary, &dyn Fn() -> [Vec<Line>; 2]),
+) {
     let ranges: Vec<_> = VALUES.iter().map(|value| value.range()).collect();
     let mut link: Option<Link> = None;
     let mut plan = PlanFile::default();
@@ -142,6 +172,7 @@ pub fn run<W: Write>(mut records: Records<W>, orders: &Receiver<Records<W>>, boa
             Ok(Sample(bytes))
         });
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let words = words();
         match read {
             Ok(sample) => {
                 let new_plan = plan.follow(&sample.plan_path());
@@ -151,13 +182,13 @@ pub fn run<W: Write>(mut records: Records<W>, orders: &Receiver<Records<W>>, boa
                 shown.extend(texts(&plan, &live));
                 let route = plan.plan().filter(|_| new_plan).map(route).unwrap_or_default();
                 records.add(Utc::at(now), Ok((&shown, &route)));
-                show(Summary::of(&live), &|| columns(&records.name, &shown, &live));
+                show(Summary::of(&live, words), &|| columns(&records.target.told(words), &shown, &live, words));
             }
             Err(error) => {
                 let change = live.observe(now, None, None);
                 board.publish(&live, change);
                 records.add(Utc::at(now), Err(&error.to_string()));
-                show(explain(error), &Default::default);
+                show(explain(error, words), &Default::default);
             }
         }
         // After a long wait for an answer, go on from now instead of catching up.
@@ -173,14 +204,14 @@ pub fn run<W: Write>(mut records: Records<W>, orders: &Receiver<Records<W>>, boa
 }
 
 #[cfg(windows)]
-fn explain(error: Error) -> Summary {
+fn explain(error: Error, words: &Words) -> Summary {
     let (title, detail) = match error {
-        Error::NotRunning => ("En attente", "Lancez Flight Simulator et FSUIPC7."),
+        Error::NotRunning => (words.waiting, words.waiting_detail),
         // FSUIPC runs as administrator: Windows keeps other programs away from it.
-        Error::AccessDenied => ("Accès refusé", "Lancez ce programme en administrateur."),
-        Error::NoAnswer => ("Chargement", "FSUIPC7 ne répond pas encore."),
-        Error::BadAnswer => ("Erreur", "FSUIPC7 a refusé la demande."),
-        Error::System(code) => return Summary::message("Erreur", &format!("Erreur Windows {code}.")),
+        Error::AccessDenied => (words.denied, words.denied_detail),
+        Error::NoAnswer => (words.loading, words.loading_detail),
+        Error::BadAnswer => (words.error, words.refused_detail),
+        Error::System(code) => return Summary::message(words.error, &(words.windows_error)(&code.to_string())),
     };
     Summary::message(title, detail)
 }
@@ -239,9 +270,9 @@ mod tests {
         }
         let mut records = Records::into("vol.csv".to_owned(), Record::new(Full(false)).unwrap());
         records.add(Utc::at(0), Err("not running"));
-        assert_eq!(records.name, "vol.csv");
+        assert_eq!(records.target, Target::File("vol.csv".to_owned()));
         records.add(Utc::at(1), Err("not running"));
-        assert!(records.record.is_none() && records.name.starts_with("arrêté"), "{}", records.name);
+        assert!(records.record.is_none() && matches!(records.target, Target::Stopped(_)), "{:?}", records.target);
     }
 
     #[test]
