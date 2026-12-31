@@ -21,12 +21,13 @@ use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, O
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, IDC_ARROW,
-    IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOW,
+    IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetProcessDPIAware, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY,
-    WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE,
+    WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+    WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::api::board::Board;
@@ -35,6 +36,7 @@ use crate::details::Line;
 use crate::probe;
 use crate::settings::{self, Settings};
 use crate::summary::Summary;
+use crate::update::{self, Update, VERSION};
 use draw::{DETAILED, HEIGHT, MARGIN, WIDTH};
 
 const TITLE: &str = "FlightDeck Link";
@@ -44,6 +46,8 @@ const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS
 const TOKEN_ID: i32 = 10;
 const FOLDER_ID: i32 = 11;
 const DETAILS_ID: i32 = 12;
+const UPDATE_ID: i32 = 13;
+const CHANNEL_ID: i32 = 14;
 const BUTTONS: [(i32, &str, i32); 3] = [
     (TOKEN_ID, "Copier le jeton", 124),
     (FOLDER_ID, "Enregistrements", 116),
@@ -54,6 +58,7 @@ const COPIED_TIMER: usize = 1;
 const COPIED_MS: u32 = 2_000;
 
 const REFRESH: u32 = WM_APP;
+const UPDATED: u32 = WM_APP + 1;
 // The number `build.rs` gives the icon.
 const ICON_ID: usize = 1;
 // CF_UNICODETEXT
@@ -69,6 +74,8 @@ struct Screen {
 
 static SCREEN: LazyLock<Mutex<Screen>> = LazyLock::new(Mutex::default);
 static DETAILS: AtomicBool = AtomicBool::new(false);
+static UPDATES: Mutex<Update> = Mutex::new(Update::Checking);
+static PRERELEASES: AtomicBool = AtomicBool::new(false);
 static JUST_COPIED: AtomicBool = AtomicBool::new(false);
 static ADDRESS: OnceLock<String> = OnceLock::new();
 
@@ -77,6 +84,10 @@ static TOKEN: OnceLock<String> = OnceLock::new();
 
 fn screen() -> MutexGuard<'static, Screen> {
     SCREEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn updates() -> MutexGuard<'static, Update> {
+    UPDATES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Shows the window, serves the flight and records it until the window is closed.
@@ -94,6 +105,7 @@ pub fn run() {
     let _ = ADDRESS.set(start_api(&board));
     // SAFETY: `window` is open.
     unsafe { InvalidateRect(window, ptr::null(), 0) };
+    look_for_updates(window);
 
     // Dropped when the window closes, which ends the recording.
     let (running, stop) = mpsc::channel();
@@ -134,10 +146,11 @@ pub fn run() {
 
 // Returns what to say about it. Without the API, the flight is still shown and recorded.
 fn start_api(board: &Arc<Board>) -> String {
-    let Settings { port, token } = match settings::load() {
+    let Settings { port, token, prereleases } = match settings::load() {
         Ok(settings) => settings,
         Err(error) => return format!("API arrêtée : réglages illisibles ({error})"),
     };
+    PRERELEASES.store(prereleases, Ordering::Relaxed);
     let listener = match TcpListener::bind(("0.0.0.0", port)) {
         Ok(listener) => listener,
         Err(error) => return format!("API arrêtée : port {port} indisponible ({error})"),
@@ -148,6 +161,36 @@ fn start_api(board: &Arc<Board>) -> String {
     match local_address() {
         Some(address) => format!("http://{address}:{port}"),
         None => format!("Port {port}, PC hors réseau"),
+    }
+}
+
+// Asks GitHub once, away from the window. The thread ends with the answer.
+fn look_for_updates(window: HWND) {
+    let prereleases = PRERELEASES.load(Ordering::Relaxed);
+    *updates() = Update::Checking;
+    show_updates(window);
+    let address = window as usize;
+    thread::spawn(move || {
+        let found = update::check(prereleases);
+        // The channel may have changed meanwhile: its own answer is on its way.
+        if PRERELEASES.load(Ordering::Relaxed) == prereleases {
+            *updates() = found;
+            // SAFETY: a posted message carries no pointer; a closed window only makes it fail.
+            unsafe { PostMessageW(address as HWND, UPDATED, 0, 0) };
+        }
+    });
+}
+
+fn show_updates(window: HWND) {
+    let available = matches!(*updates(), Update::Available(_));
+    let program = draw::area(WIDTH, 0, WIDTH, HEIGHT);
+    // SAFETY: `window` is open.
+    unsafe {
+        let link = GetDlgItem(window, UPDATE_ID);
+        EnableWindow(link, available.into());
+        InvalidateRect(link, ptr::null(), 0);
+        InvalidateRect(GetDlgItem(window, CHANNEL_ID), ptr::null(), 0);
+        InvalidateRect(window, &program, 0);
     }
 }
 
@@ -218,6 +261,11 @@ fn open() -> Option<HWND> {
             child("BUTTON", text, WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32, id, area);
             x += width + 8;
         }
+        let area = draw::area(MARGIN, 254, WIDTH - 2 * MARGIN, 22);
+        child("BUTTON", "", WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_OWNERDRAW as u32, UPDATE_ID, area);
+        // Shown with the details.
+        let area = draw::area(WIDTH + MARGIN, 216, 200, 30);
+        child("BUTTON", "", WS_TABSTOP | BS_OWNERDRAW as u32, CHANNEL_ID, area);
         ShowWindow(window, SW_SHOW);
         Some(window)
     }
@@ -237,10 +285,15 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
             refresh(window);
             0
         }
+        UPDATED => {
+            show_updates(window);
+            0
+        }
         WM_PAINT => {
             // Held while drawing, which only this thread does and which sends no message back.
             let shown = screen();
-            draw::paint(window, &shown.summary, &shown.columns, ADDRESS.get().map_or("", String::as_str));
+            let address = ADDRESS.get().map_or("", String::as_str);
+            draw::paint(window, &shown.summary, &shown.columns, address, &updates(), PRERELEASES.load(Ordering::Relaxed));
             0
         }
         WM_ERASEBKGND => {
@@ -253,10 +306,7 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
         WM_DRAWITEM => {
             // SAFETY: Windows gives a valid description with this message.
             let item = unsafe { &*(lparam as *const DRAWITEMSTRUCT) };
-            if let Some((id, text, _)) = BUTTONS.into_iter().find(|(id, ..)| *id == item.CtlID as i32) {
-                let copied = id == TOKEN_ID && JUST_COPIED.load(Ordering::Relaxed);
-                draw::button(item, if copied { COPIED } else { text });
-            }
+            draw_button(item);
             1
         }
         // The low half is the button, the high half zero for a click.
@@ -275,6 +325,16 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
                     }
                 }
                 DETAILS_ID => toggle_details(window),
+                UPDATE_ID => {
+                    // Opens the browser.
+                    let _ = Command::new("explorer").arg(update::PAGE).spawn();
+                }
+                CHANNEL_ID => {
+                    let prereleases = !PRERELEASES.fetch_xor(true, Ordering::Relaxed);
+                    // Not kept when the file cannot be written: the choice still holds until the end.
+                    let _ = settings::keep_channel(prereleases);
+                    look_for_updates(window);
+                }
                 _ => {}
             }
             0
@@ -290,6 +350,23 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
         }
         // SAFETY: the arguments are those Windows gave.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+}
+
+fn draw_button(item: &DRAWITEMSTRUCT) {
+    match item.CtlID as i32 {
+        UPDATE_ID => match &*updates() {
+            Update::Available(version) => draw::link(item, &format!("Version {version} disponible : ouvrir la page")),
+            _ => draw::link(item, &format!("Version {VERSION}")),
+        },
+        CHANNEL_ID if PRERELEASES.load(Ordering::Relaxed) => draw::button(item, "Revenir aux versions stables"),
+        CHANNEL_ID => draw::button(item, "Recevoir les préversions"),
+        TOKEN_ID if JUST_COPIED.load(Ordering::Relaxed) => draw::button(item, COPIED),
+        other => {
+            if let Some((_, text, _)) = BUTTONS.into_iter().find(|(id, ..)| *id == other) {
+                draw::button(item, text);
+            }
+        }
     }
 }
 
@@ -311,7 +388,10 @@ fn toggle_details(window: HWND) {
     let shown = !DETAILS.fetch_xor(true, Ordering::Relaxed);
     let (width, height) = if shown { outer(DETAILED.0, DETAILED.1) } else { outer(WIDTH, HEIGHT) };
     // SAFETY: `window` is open.
-    unsafe { SetWindowPos(window, ptr::null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) };
+    unsafe {
+        ShowWindow(GetDlgItem(window, CHANNEL_ID), if shown { SW_SHOW } else { SW_HIDE });
+        SetWindowPos(window, ptr::null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 }
 
 fn say_copied(window: HWND, copied: bool) {

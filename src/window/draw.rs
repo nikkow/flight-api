@@ -8,15 +8,16 @@ use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED, ETO_OPAQUE, EndPaint, ExtTextOutW, FillRect,
     GetStockObject, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT, TA_RIGHT, TRANSPARENT,
 };
-use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED};
+use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 
 use super::wide;
 use crate::details::{LINES, Line};
 use crate::summary::Summary;
+use crate::update::{Update, VERSION};
 
 pub const WIDTH: i32 = 380;
-pub const HEIGHT: i32 = 268;
+pub const HEIGHT: i32 = 288;
 pub const MARGIN: i32 = 24;
 /// The size with the details, under the rest.
 pub const DETAILED: (i32, i32) = (2 * WIDTH, HEIGHT + LINES as i32 * LINE_HEIGHT + MARGIN);
@@ -81,7 +82,7 @@ pub fn area(x: i32, y: i32, width: i32, height: i32) -> RECT {
 }
 
 /// Answers `WM_PAINT`: Windows keeps to the part that must be drawn again.
-pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address: &str) {
+pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address: &str, updates: &Update, prereleases: bool) {
     // SAFETY: called while Windows asks `window` to paint; `paint` is valid for both calls.
     unsafe {
         let mut paint: PAINTSTRUCT = std::mem::zeroed();
@@ -99,6 +100,7 @@ pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address:
         fill(dc, area(MARGIN, FLIGHT_HEIGHT, inner, 1), LINE);
         row(dc, text, DIM, area(MARGIN, 184, inner, 20), address, false);
         details(dc, columns);
+        program(dc, updates, prereleases);
         EndPaint(window, &paint);
     }
 }
@@ -119,17 +121,60 @@ unsafe fn details(dc: HDC, columns: &[Vec<Line>; 2]) {
             unsafe {
                 match column.get(index) {
                     Some(Line::Heading(text)) => row(dc, font, AMBER, whole, text, false),
-                    Some(Line::Value(label, value)) => {
-                        let (color, text) = value.as_deref().map_or((FAINT, "non reçu"), |value| (IVORY, value));
-                        row(dc, font, DIM, area(x, y, LABEL_WIDTH, LINE_HEIGHT), label, false);
-                        let place = area(x + LABEL_WIDTH, y, WIDTH - 2 * MARGIN - LABEL_WIDTH, LINE_HEIGHT);
-                        row(dc, font, color, place, text, false);
-                    }
+                    Some(Line::Value(label, text)) => value(dc, x, y, label, text.as_deref()),
                     Some(Line::Space) | None => fill(dc, whole, NIGHT),
                 }
             }
         }
     }
+}
+
+// Beside the flight, seen only with the details.
+unsafe fn program(dc: HDC, updates: &Update, prereleases: bool) {
+    let state = match updates {
+        Update::Checking => "vérification en cours",
+        Update::Current => "à jour",
+        Update::Available(version) => &format!("version {version} disponible"),
+        Update::Unknown => "vérification impossible",
+    };
+    let channel = if prereleases { "préversions" } else { "versions stables" };
+    // SAFETY: `dc` is valid while painting.
+    unsafe {
+        row(
+            dc,
+            fonts().text,
+            AMBER,
+            area(WIDTH + MARGIN, 18, WIDTH - 2 * MARGIN, LINE_HEIGHT),
+            "Programme",
+            false,
+        );
+        for (index, (label, text)) in [("Version", VERSION), ("Mises à jour", state), ("Canal", channel)].into_iter().enumerate() {
+            let y = 18 + (index as i32 + 1) * LINE_HEIGHT;
+            value(dc, WIDTH + MARGIN, y, label, Some(text));
+        }
+    }
+}
+
+unsafe fn value(dc: HDC, x: i32, y: i32, label: &str, value: Option<&str>) {
+    let (color, text) = value.map_or((FAINT, "non reçu"), |value| (IVORY, value));
+    let font = fonts().text;
+    // SAFETY: `dc` is valid while painting.
+    unsafe {
+        row(dc, font, DIM, area(x, y, LABEL_WIDTH, LINE_HEIGHT), label, false);
+        let place = area(x + LABEL_WIDTH, y, WIDTH - 2 * MARGIN - LABEL_WIDTH, LINE_HEIGHT);
+        row(dc, font, color, place, text, false);
+    }
+}
+
+/// Draws a button that looks like a line of text, lit when it leads somewhere.
+pub fn link(item: &DRAWITEMSTRUCT, text: &str) {
+    let color = match item.itemState {
+        state if state & ODS_DISABLED != 0 => FAINT,
+        state if state & (ODS_SELECTED | ODS_FOCUS) != 0 => IVORY,
+        _ => AMBER,
+    };
+    // SAFETY: `item` is the one Windows gave.
+    unsafe { row(item.hDC, fonts().text, color, item.rcItem, text, false) };
 }
 
 /// Draws a button: a flat fill, lighter while it is pressed or chosen with the keyboard.

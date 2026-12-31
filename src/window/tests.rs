@@ -133,8 +133,13 @@ fn draws_every_state() {
         screen().summary = summary;
         refresh(window);
     };
+    let update = |found: Update| {
+        *updates() = found;
+        show_updates(window);
+    };
     let has_amber = |(_, _, pixels): &(i32, i32, Vec<u8>)| pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[..3] == [0x41, 0xA5, 0xF2]).count() > 300;
 
+    update(Update::Current);
     show(Summary::message("En attente", "Lancez Flight Simulator et FSUIPC7."));
     assert!(!has_amber(&see("waiting")));
     show(flight(
@@ -152,10 +157,12 @@ fn draws_every_state() {
     toggle_details(window);
     screen().columns = columns("vol-20261231-140000.csv", &recorded(), &Live::default());
     refresh(window);
+    PRERELEASES.store(true, Ordering::Relaxed);
+    update(Update::Available("0.2.0-beta.1".to_owned()));
     let large = see("details");
     assert!(large.0 > small.0 && large.1 > small.1);
     toggle_details(window);
-    assert_eq!(see("no-plan").0, small.0);
+    assert_eq!(see("update").0, small.0);
     // SAFETY: `window` was opened here.
     unsafe { DestroyWindow(window) };
 }

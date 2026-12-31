@@ -20,6 +20,9 @@ address of the API; its buttons copy the access token, open the folder of the re
 everything the program reads. The first time, Windows asks whether to let
 it through the firewall: allow private networks only.
 
+When it starts, the program asks GitHub whether a newer version is published, and shows a link to it.
+It installs nothing by itself. A button under "Détails" also offers the pre-releases.
+
 The API is described in [docs/api.md](docs/api.md).
 
 ## Records
