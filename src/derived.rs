@@ -1,19 +1,19 @@
-//! What is worked out from the values read, as the record and the window write it.
+//! What is worked out from the values read, as the record writes it.
 
 use crate::clock::Utc;
 use crate::live::Live;
 use crate::plan::{Plan, PlanFile};
 
-/// Column names in the record, and what the window calls them. The route is only recorded.
-pub const DERIVED: [(&str, &str); 8] = [
-    ("plan_departure", "Départ (plan)"),
-    ("plan_destination", "Destination (plan)"),
-    ("plan_waypoints", "Points du plan"),
-    ("plan_cruise_ft", "Croisière prévue (ft)"),
-    ("plan_saved", "Plan enregistré (UTC)"),
-    ("distance_left_nm", "Distance restante (NM)"),
-    ("minutes_left", "Temps restant calculé (min)"),
-    ("phase", "Phase"),
+/// Column names in the record. The route is only recorded.
+pub const DERIVED: [&str; 8] = [
+    "plan_departure",
+    "plan_destination",
+    "plan_waypoints",
+    "plan_cruise_ft",
+    "plan_saved",
+    "distance_left_nm",
+    "minutes_left",
+    "phase",
 ];
 
 /// A text for each of [`DERIVED`], empty when unknown. The plan is the one loaded, even another flight's.

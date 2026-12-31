@@ -6,18 +6,22 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED, ETO_OPAQUE, EndPaint, ExtTextOutW, FillRect,
-    GetStockObject, HBRUSH, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT, TA_RIGHT,
-    TRANSPARENT,
+    GetStockObject, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT, TA_RIGHT, TRANSPARENT,
 };
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 
 use super::wide;
+use crate::details::{LINES, Line};
 use crate::summary::Summary;
 
 pub const WIDTH: i32 = 380;
 pub const HEIGHT: i32 = 268;
 pub const MARGIN: i32 = 24;
+/// The size with the details, under the rest.
+pub const DETAILED: (i32, i32) = (2 * WIDTH, HEIGHT + LINES as i32 * LINE_HEIGHT + MARGIN);
+const LINE_HEIGHT: i32 = 22;
+const LABEL_WIDTH: i32 = 128;
 /// Everything about the flight is above.
 pub const FLIGHT_HEIGHT: i32 = 172;
 
@@ -26,6 +30,7 @@ const PANEL: COLORREF = rgb(0x16, 0x3B, 0x49);
 const LINE: COLORREF = rgb(0x1D, 0x43, 0x50);
 const IVORY: COLORREF = rgb(0xFB, 0xF3, 0xE3);
 const DIM: COLORREF = rgb(0x8F, 0xA9, 0xB1);
+const FAINT: COLORREF = rgb(0x5F, 0x7D, 0x87);
 const AMBER: COLORREF = rgb(0xF2, 0xA5, 0x41);
 
 /// The colour of the title bar.
@@ -39,7 +44,6 @@ const fn rgb(red: u8, green: u8, blue: u8) -> COLORREF {
 struct Fonts {
     title: usize,
     text: usize,
-    fixed: usize,
 }
 
 fn fonts() -> &'static Fonts {
@@ -47,7 +51,6 @@ fn fonts() -> &'static Fonts {
     FONTS.get_or_init(|| Fonts {
         title: font(30, 300, "Segoe UI"),
         text: font(14, 400, "Segoe UI"),
-        fixed: font(14, 400, "Consolas"),
     })
 }
 
@@ -59,11 +62,6 @@ fn font(height: i32, weight: i32, face: &str) -> usize {
 /// The font of the buttons.
 pub fn text_font() -> HFONT {
     fonts().text as HFONT
-}
-
-/// The font of the details, in columns.
-pub fn fixed_font() -> HFONT {
-    fonts().fixed as HFONT
 }
 
 /// The real pixels of a size on this screen.
@@ -83,7 +81,7 @@ pub fn area(x: i32, y: i32, width: i32, height: i32) -> RECT {
 }
 
 /// Answers `WM_PAINT`: Windows keeps to the part that must be drawn again.
-pub fn paint(window: HWND, summary: &Summary, address: &str) {
+pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address: &str) {
     // SAFETY: called while Windows asks `window` to paint; `paint` is valid for both calls.
     unsafe {
         let mut paint: PAINTSTRUCT = std::mem::zeroed();
@@ -100,6 +98,7 @@ pub fn paint(window: HWND, summary: &Summary, address: &str) {
         row(dc, text, DIM, area(MARGIN, 136, inner, 20), &summary.aircraft, false);
         fill(dc, area(MARGIN, FLIGHT_HEIGHT, inner, 1), LINE);
         row(dc, text, DIM, area(MARGIN, 184, inner, 20), address, false);
+        details(dc, columns);
         EndPaint(window, &paint);
     }
 }
@@ -109,14 +108,27 @@ pub fn background(dc: HDC, area: &RECT) {
     fill(dc, *area, NIGHT);
 }
 
-/// Colours the text of the details, and returns the brush of their background.
-pub fn details(dc: HDC) -> HBRUSH {
-    // SAFETY: `dc` is the one Windows gave; the brush belongs to Windows.
-    unsafe {
-        SetTextColor(dc, DIM);
-        SetBkColor(dc, NIGHT);
-        SetDCBrushColor(dc, NIGHT);
-        GetStockObject(DC_BRUSH)
+// Every place is drawn, even without a line: nothing stays from before.
+unsafe fn details(dc: HDC, columns: &[Vec<Line>; 2]) {
+    let font = fonts().text;
+    for (column, x) in columns.iter().zip([MARGIN, WIDTH + MARGIN]) {
+        for index in 0..LINES {
+            let y = HEIGHT + index as i32 * LINE_HEIGHT;
+            let whole = area(x, y, WIDTH - 2 * MARGIN, LINE_HEIGHT);
+            // SAFETY: `dc` is valid while painting.
+            unsafe {
+                match column.get(index) {
+                    Some(Line::Heading(text)) => row(dc, font, AMBER, whole, text, false),
+                    Some(Line::Value(label, value)) => {
+                        let (color, text) = value.as_deref().map_or((FAINT, "non reçu"), |value| (IVORY, value));
+                        row(dc, font, DIM, area(x, y, LABEL_WIDTH, LINE_HEIGHT), label, false);
+                        let place = area(x + LABEL_WIDTH, y, WIDTH - 2 * MARGIN - LABEL_WIDTH, LINE_HEIGHT);
+                        row(dc, font, color, place, text, false);
+                    }
+                    Some(Line::Space) | None => fill(dc, whole, NIGHT),
+                }
+            }
+        }
     }
 }
 

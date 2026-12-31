@@ -11,6 +11,10 @@ use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, GetWindowRect, PM_REMOVE, PeekMessageW};
 
 use super::*;
+use crate::derived::DERIVED;
+use crate::details::columns;
+use crate::live::Live;
+use crate::values::VALUES;
 
 // PW_RENDERFULLCONTENT: the title bar too.
 const WHOLE: u32 = 2;
@@ -80,6 +84,38 @@ fn flight(title: &str, detail: &str, done: Option<u16>, aircraft: &str) -> Summa
     }
 }
 
+// A reading in cruise, in the order of the record. What is not named here was not received.
+fn recorded() -> Vec<String> {
+    let given = [
+        ("latitude", "51.2034"),
+        ("longitude", "-0.8712"),
+        ("altitude_ft", "35987"),
+        ("ground_speed_kt", "452.3"),
+        ("vertical_speed_fpm", "-40"),
+        ("heading_deg", "329.6"),
+        ("engine_1", "1"),
+        ("engine_2", "1"),
+        ("sim_rate", "1"),
+        ("sim_local_time", "14:18"),
+        ("title", "Boeing 787-10 Asobo"),
+        ("model", "B78X"),
+        ("flight_number", "1252"),
+        ("next_waypoint", "KOLIV"),
+        ("next_waypoint_ete_s", "240"),
+        ("plan_file", "LFPGEGCC.PLN"),
+        ("plan_file_found", "yes"),
+        ("plan_departure", "LFPG"),
+        ("plan_destination", "EGCC"),
+        ("plan_cruise_ft", "36000"),
+        ("distance_left_nm", "148"),
+        ("minutes_left", "26"),
+    ];
+    let names = VALUES.iter().map(|value| value.name).chain(DERIVED);
+    names
+        .map(|name| given.iter().find(|(column, _)| *column == name).map_or("", |(_, text)| text).to_owned())
+        .collect()
+}
+
 #[test]
 fn draws_every_state() {
     let captures = env::var_os("FLIGHTDECK_CAPTURES").map(PathBuf::from);
@@ -114,10 +150,7 @@ fn draws_every_state() {
 
     let small = see("no-plan");
     toggle_details(window);
-    screen().columns = [
-        "Latitude                    49.009\n".repeat(20),
-        "Destination                 EGCC\n".repeat(20),
-    ];
+    screen().columns = columns("vol-20261231-140000.csv", &recorded(), &Live::default());
     refresh(window);
     let large = see("details");
     assert!(large.0 > small.0 && large.1 > small.1);

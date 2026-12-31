@@ -23,29 +23,27 @@ use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock,
 use windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, IDC_ARROW,
-    IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetProcessDPIAware, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP,
-    WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetProcessDPIAware, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY,
+    WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE,
 };
 
 use crate::api::board::Board;
 use crate::api::server;
+use crate::details::Line;
 use crate::probe;
 use crate::settings::{self, Settings};
 use crate::summary::Summary;
-use draw::{HEIGHT, MARGIN, WIDTH};
+use draw::{DETAILED, HEIGHT, MARGIN, WIDTH};
 
 const TITLE: &str = "FlightDeck Link";
 const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-// With the details, under the rest.
-const DETAILED: (i32, i32) = (1_120, HEIGHT + 440);
 
 // 1 and 2 are kept by Windows for the Enter and Escape keys.
 const TOKEN_ID: i32 = 10;
 const FOLDER_ID: i32 = 11;
 const DETAILS_ID: i32 = 12;
-const COLUMN_IDS: [i32; 2] = [20, 21];
 const BUTTONS: [(i32, &str, i32); 3] = [
     (TOKEN_ID, "Copier le jeton", 124),
     (FOLDER_ID, "Enregistrements", 116),
@@ -55,8 +53,6 @@ const COPIED: &str = "Jeton copié";
 const COPIED_TIMER: usize = 1;
 const COPIED_MS: u32 = 2_000;
 
-// SS_NOPREFIX: an "&" in an aircraft's name is shown as it is.
-const PLAIN_TEXT: u32 = 0x80;
 const REFRESH: u32 = WM_APP;
 // The number `build.rs` gives the icon.
 const ICON_ID: usize = 1;
@@ -68,7 +64,7 @@ const CLIPBOARD_TEXT: u32 = 13;
 struct Screen {
     summary: Summary,
     /// Empty while the details are hidden: they are not even written.
-    columns: [String; 2],
+    columns: [Vec<Line>; 2],
 }
 
 static SCREEN: LazyLock<Mutex<Screen>> = LazyLock::new(Mutex::default);
@@ -104,7 +100,7 @@ pub fn run() {
     // A window handle may be used from any thread to post a message, but is not `Send`.
     let address = window as usize;
     let recording = thread::spawn(move || {
-        let show = |summary: Summary, details: &dyn Fn() -> [String; 2]| {
+        let show = |summary: Summary, details: &dyn Fn() -> [Vec<Line>; 2]| {
             let columns = if DETAILS.load(Ordering::Relaxed) { details() } else { Default::default() };
             let wanted = Screen { summary, columns };
             let mut shown = screen();
@@ -222,12 +218,6 @@ fn open() -> Option<HWND> {
             child("BUTTON", text, WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32, id, area);
             x += width + 8;
         }
-        let column = (DETAILED.0 - 3 * MARGIN) / 2;
-        for (id, x) in COLUMN_IDS.into_iter().zip([MARGIN, 2 * MARGIN + column]) {
-            let area = draw::area(x, HEIGHT, column, DETAILED.1 - HEIGHT - MARGIN);
-            let child = child("STATIC", "", PLAIN_TEXT, id, area);
-            SendMessageW(child, WM_SETFONT, draw::fixed_font() as usize, 0);
-        }
         ShowWindow(window, SW_SHOW);
         Some(window)
     }
@@ -248,9 +238,9 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
             0
         }
         WM_PAINT => {
-            // Copied first: the lock is not held while Windows draws.
-            let summary = screen().summary.clone();
-            draw::paint(window, &summary, ADDRESS.get().map_or("", String::as_str));
+            // Held while drawing, which only this thread does and which sends no message back.
+            let shown = screen();
+            draw::paint(window, &shown.summary, &shown.columns, ADDRESS.get().map_or("", String::as_str));
             0
         }
         WM_ERASEBKGND => {
@@ -260,7 +250,6 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
             draw::background(wparam as HDC, &area);
             1
         }
-        WM_CTLCOLORSTATIC => draw::details(wparam as HDC) as LRESULT,
         WM_DRAWITEM => {
             // SAFETY: Windows gives a valid description with this message.
             let item = unsafe { &*(lparam as *const DRAWITEMSTRUCT) };
@@ -307,14 +296,12 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
 // Only asks for a drawing: Windows skips it while the window is minimized or hidden.
 fn refresh(window: HWND) {
     let flight = draw::area(0, 0, WIDTH, draw::FLIGHT_HEIGHT);
-    // SAFETY: `window` is open and the texts end with a zero.
+    let details = draw::area(0, HEIGHT, DETAILED.0, DETAILED.1 - HEIGHT);
+    // SAFETY: `window` is open.
     unsafe {
         InvalidateRect(window, &flight, 0);
         if DETAILS.load(Ordering::Relaxed) {
-            let columns = screen().columns.clone();
-            for (id, text) in COLUMN_IDS.into_iter().zip(&columns) {
-                SetWindowTextW(GetDlgItem(window, id), wide(text).as_ptr());
-            }
+            InvalidateRect(window, &details, 0);
         }
     }
 }
@@ -324,12 +311,7 @@ fn toggle_details(window: HWND) {
     let shown = !DETAILS.fetch_xor(true, Ordering::Relaxed);
     let (width, height) = if shown { outer(DETAILED.0, DETAILED.1) } else { outer(WIDTH, HEIGHT) };
     // SAFETY: `window` is open.
-    unsafe {
-        for id in COLUMN_IDS {
-            ShowWindow(GetDlgItem(window, id), if shown { SW_SHOW } else { SW_HIDE });
-        }
-        SetWindowPos(window, ptr::null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    unsafe { SetWindowPos(window, ptr::null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) };
 }
 
 fn say_copied(window: HWND, copied: bool) {

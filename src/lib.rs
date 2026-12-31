@@ -6,6 +6,7 @@ pub mod airports;
 pub mod api;
 pub mod clock;
 pub mod derived;
+pub mod details;
 pub mod estimate;
 pub mod flight;
 pub mod fsuipc;
