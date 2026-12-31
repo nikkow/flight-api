@@ -15,6 +15,8 @@ use crate::derived::DERIVED;
 #[cfg(windows)]
 use crate::derived::{route, texts};
 #[cfg(windows)]
+use crate::details::{Line, columns};
+#[cfg(windows)]
 use crate::fsuipc::{Error, Link};
 #[cfg(windows)]
 use crate::live::Live;
@@ -28,10 +30,9 @@ use crate::summary::Summary;
 use crate::values::Sample;
 use crate::values::VALUES;
 
-/// The record of a flight: a CSV file with a line per second, and what was given so far.
+/// The record of a flight: a CSV file with a line per second.
 pub struct Record<W: Write> {
     out: W,
-    given: Vec<bool>,
 }
 
 impl<W: Write> Record<W> {
@@ -40,12 +41,9 @@ impl<W: Write> Record<W> {
     /// # Errors
     /// When `out` cannot be written.
     pub fn new(mut out: W) -> io::Result<Self> {
-        let names: Vec<&str> = VALUES.iter().map(|value| value.name).chain(DERIVED.iter().map(|(name, _)| *name)).collect();
+        let names: Vec<&str> = VALUES.iter().map(|value| value.name).chain(DERIVED).collect();
         writeln!(out, "time,status,{},plan_route", names.join(","))?;
-        Ok(Self {
-            out,
-            given: vec![false; names.len()],
-        })
+        Ok(Self { out })
     }
 
     /// Adds a line: the texts of [`VALUES`] then [`DERIVED`] and the route, or why there are none.
@@ -57,8 +55,7 @@ impl<W: Write> Record<W> {
         match sample {
             Ok((shown, route)) => {
                 line.push_str(",ok");
-                for (index, text) in shown.iter().enumerate() {
-                    self.given[index] |= is_given(index, text);
+                for text in shown {
                     line.push(',');
                     line.push_str(&quoted(text));
                 }
@@ -68,22 +65,13 @@ impl<W: Write> Record<W> {
             Err(reason) => {
                 line.push(',');
                 line.push_str(&quoted(reason));
-                line.push_str(&",".repeat(self.given.len() + 1));
+                line.push_str(&",".repeat(VALUES.len() + DERIVED.len() + 1));
             }
         }
         // One write and a flush per line: closing the window loses nothing.
         writeln!(self.out, "{line}")?;
         self.out.flush()
     }
-
-    /// For each column, whether it was given at least once since the start.
-    pub fn given(&self) -> &[bool] {
-        &self.given
-    }
-}
-
-fn is_given(index: usize, text: &str) -> bool {
-    VALUES.get(index).map_or(!text.is_empty(), |value| value.is_given(text))
 }
 
 /// Creates the record of a flight in `folder`, named after the current time.
@@ -115,7 +103,7 @@ pub fn run<W: Write>(
     mut record: Record<W>,
     stop: &Receiver<()>,
     board: &Board,
-    show: impl Fn(Summary, &dyn Fn() -> [String; 2]),
+    show: impl Fn(Summary, &dyn Fn() -> [Vec<Line>; 2]),
 ) -> io::Result<()> {
     let ranges: Vec<_> = VALUES.iter().map(|value| value.range()).collect();
     let mut link: Option<Link> = None;
@@ -142,13 +130,13 @@ pub fn run<W: Write>(
                 shown.extend(texts(&plan, &live));
                 let route = plan.plan().filter(|_| new_plan).map(route).unwrap_or_default();
                 record.add(Utc::at(now), Ok((&shown, &route)))?;
-                show(Summary::of(&live), &|| describe(file, &shown, record.given()));
+                show(Summary::of(&live), &|| columns(file, &shown, &live));
             }
             Err(error) => {
                 let change = live.observe(now, None, None);
                 board.publish(&live, change);
                 record.add(Utc::at(now), Err(&error.to_string()))?;
-                show(explain(error), &|| [format!("Fichier : {file}"), String::new()]);
+                show(explain(error), &Default::default);
             }
         }
         // After a long wait for an answer, go on from now instead of catching up.
@@ -157,27 +145,6 @@ pub fn run<W: Write>(
             return Ok(());
         }
     }
-}
-
-// Every value has its line, always at the same place, to be compared with the cockpit:
-// the aircraft on the left, the flight on the right.
-#[cfg(any(windows, test))]
-fn describe(file: &str, shown: &[String], given: &[bool]) -> [String; 2] {
-    const LONGEST: usize = 38;
-    let first_of_flight = VALUES.iter().position(|value| value.optional).unwrap_or(VALUES.len());
-    let mut columns = [format!("Fichier : {file}\n\n"), String::new()];
-    let labels = VALUES.iter().map(|value| value.label).chain(DERIVED.iter().map(|(_, label)| *label));
-    for (index, (label, text)) in labels.zip(shown).enumerate() {
-        let text: String = if is_given(index, text) {
-            text.chars().take(LONGEST).collect()
-        } else if given[index] {
-            "vide".to_owned()
-        } else {
-            "jamais reçu".to_owned()
-        };
-        columns[usize::from(index >= first_of_flight)].push_str(&format!("{label:<28}{text}\n"));
-    }
-    columns
 }
 
 #[cfg(windows)]
@@ -208,10 +175,6 @@ mod tests {
         shown
     }
 
-    fn given(record: &Record<Vec<u8>>, name: &str) -> bool {
-        record.given()[VALUES.iter().position(|value| value.name == name).unwrap()]
-    }
-
     #[test]
     fn writes_a_line_per_sample_with_every_column() {
         let mut out = Vec::new();
@@ -231,42 +194,9 @@ mod tests {
     }
 
     #[test]
-    fn remembers_what_was_given_once() {
-        let mut record = Record::new(Vec::new()).unwrap();
-        record.add(Utc::at(0), Ok((&sample(""), ""))).unwrap();
-        assert!(!given(&record, "destination"));
-        record.add(Utc::at(1), Ok((&sample("LFPG"), ""))).unwrap();
-        record.add(Utc::at(2), Ok((&sample(""), ""))).unwrap();
-        assert!(given(&record, "destination"));
-        assert!(!given(&record, "ete_s"));
-        assert!(!record.given()[COLUMNS - 1]);
-    }
-
-    #[test]
     fn quotes_text_that_would_break_a_line() {
         assert_eq!(quoted("A320, \"neo\""), "\"A320, \"\"neo\"\"\"");
         assert_eq!(quoted("A320 neo"), "A320 neo");
-    }
-
-    #[test]
-    fn shows_every_value_on_its_line() {
-        let mut before = vec![false; COLUMNS];
-        before[VALUES.iter().position(|value| value.name == "flight_number").unwrap()] = true;
-        let mut shown = sample("LFPG");
-        shown[COLUMNS - 1] = "climb".to_owned();
-        let [aircraft, flight] = describe("vol.csv", &shown, &before);
-        assert_eq!(aircraft.lines().count() + flight.lines().count(), COLUMNS + 2);
-        assert!(aircraft.contains("Au sol (1 = oui)            0\n"));
-        assert!(flight.contains("Destination FSUIPC          LFPG\n"));
-        assert!(flight.contains("Temps restant FSUIPC (s)    jamais reçu\n"));
-        assert!(flight.contains("Numéro de vol               vide\n"));
-        assert!(flight.contains("Phase                       climb\n"));
-    }
-
-    #[test]
-    fn keeps_labels_apart_from_values() {
-        let labels = VALUES.iter().map(|value| value.label).chain(DERIVED.iter().map(|(_, label)| *label));
-        assert!(labels.into_iter().all(|label| label.chars().count() < 28));
     }
 
     #[test]

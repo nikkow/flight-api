@@ -41,77 +41,57 @@ pub enum Kind {
     FileFound,
 }
 
-/// A value of the simulator: its names, where FSUIPC keeps it, and how.
+/// A value of the simulator: its name, where FSUIPC keeps it, and how.
 #[derive(Debug, Clone, Copy)]
 pub struct Value {
     /// The column's name in the record.
     pub name: &'static str,
-    /// What the window calls it.
-    pub label: &'static str,
     pub offset: u16,
     pub kind: Kind,
-    /// Empty or zero means that the simulator does not give it.
-    pub optional: bool,
 }
 
-const fn value(name: &'static str, label: &'static str, offset: u16, kind: Kind) -> Value {
-    Value {
-        name,
-        label,
-        offset,
-        kind,
-        optional: false,
-    }
-}
-
-const fn optional(name: &'static str, label: &'static str, offset: u16, kind: Kind) -> Value {
-    Value {
-        name,
-        label,
-        offset,
-        kind,
-        optional: true,
-    }
+const fn value(name: &'static str, offset: u16, kind: Kind) -> Value {
+    Value { name, offset, kind }
 }
 
 /// Offsets from FSUIPC's own status documents, checked against the MSFS 2020 list.
 pub const VALUES: &[Value] = &[
-    value("latitude", "Latitude (°)", 0x0560, Kind::Latitude),
-    value("longitude", "Longitude (°)", 0x0568, Kind::Longitude),
-    value("altitude_ft", "Altitude (ft)", 0x0570, Kind::Altitude),
-    value("ground_speed_kt", "Vitesse sol (kt)", 0x02B4, Kind::Speed),
-    value("vertical_speed_fpm", "Vitesse verticale (ft/min)", 0x02C8, Kind::VerticalSpeed),
-    value("heading_deg", "Cap vrai (°)", 0x0580, Kind::Heading),
-    value("on_ground", "Au sol (1 = oui)", 0x0366, Kind::U16),
-    value("parking_brake", "Frein de parking (0 = non)", 0x0BC8, Kind::U16),
-    value("engine_1", "Moteur 1 (1 = en marche)", 0x0894, Kind::U16),
-    value("engine_2", "Moteur 2", 0x092C, Kind::U16),
-    value("engine_3", "Moteur 3", 0x09C4, Kind::U16),
-    value("engine_4", "Moteur 4", 0x0A5C, Kind::U16),
-    value("main_menu", "Menu principal (1 = oui)", 0x062B, Kind::U8),
-    value("not_ready", "Chargement (0 = fini)", 0x3364, Kind::U8),
-    value("in_menu", "Dans un menu (0 = non)", 0x3365, Kind::U8),
-    value("pause", "Pause (0 = non)", 0x0264, Kind::U16),
-    value("sim_rate", "Vitesse de simulation", 0x0C1A, Kind::Rate),
-    value("sim_local_time", "Heure locale du simulateur", 0x0238, Kind::HourMinute),
-    value("sim_utc_time", "Heure UTC du simulateur", 0x023B, Kind::HourMinute),
-    optional("title", "Avion", 0x3D00, Kind::Text(256)),
-    optional("model", "Modèle", 0x3500, Kind::Text(24)),
-    optional("type", "Type", 0x3160, Kind::Text(24)),
-    optional("airline", "Compagnie", 0x3148, Kind::Text(24)),
-    optional("flight_number", "Numéro de vol", 0x3130, Kind::Text(12)),
-    optional("destination", "Destination FSUIPC", 0x6137, Kind::Text(5)),
-    optional("ete_s", "Temps restant FSUIPC (s)", 0x6198, Kind::I32),
-    optional("eta_s", "Heure d'arrivée (s)", 0x619C, Kind::I32),
-    optional("route_length_m", "Longueur de la route (m)", 0x61A0, Kind::F64),
-    optional("waypoint_count", "Nombre de points", 0x6120, Kind::I32),
-    optional("waypoint_index", "Point en cours", 0x616C, Kind::I32),
-    optional("next_waypoint", "Prochain point", 0x60A4, Kind::Text(6)),
-    optional("next_waypoint_ete_s", "Prochain point dans (s)", 0x60E4, Kind::I32),
-    optional("next_waypoint_latitude", "Prochain point, latitude", 0x60AC, Kind::F64),
-    optional("next_waypoint_longitude", "Prochain point, longitude", 0x60B4, Kind::F64),
-    optional("plan_file", "Plan chargé dans MSFS", 0x0130, Kind::FileName),
-    optional("plan_file_found", "Fichier du plan trouvé", 0x0130, Kind::FileFound),
+    value("latitude", 0x0560, Kind::Latitude),
+    value("longitude", 0x0568, Kind::Longitude),
+    value("altitude_ft", 0x0570, Kind::Altitude),
+    value("ground_speed_kt", 0x02B4, Kind::Speed),
+    value("vertical_speed_fpm", 0x02C8, Kind::VerticalSpeed),
+    value("heading_deg", 0x0580, Kind::Heading),
+    value("on_ground", 0x0366, Kind::U16),
+    value("parking_brake", 0x0BC8, Kind::U16),
+    value("engine_1", 0x0894, Kind::U16),
+    value("engine_2", 0x092C, Kind::U16),
+    value("engine_3", 0x09C4, Kind::U16),
+    value("engine_4", 0x0A5C, Kind::U16),
+    value("main_menu", 0x062B, Kind::U8),
+    value("not_ready", 0x3364, Kind::U8),
+    value("in_menu", 0x3365, Kind::U8),
+    value("pause", 0x0264, Kind::U16),
+    value("sim_rate", 0x0C1A, Kind::Rate),
+    value("sim_local_time", 0x0238, Kind::HourMinute),
+    value("sim_utc_time", 0x023B, Kind::HourMinute),
+    value("title", 0x3D00, Kind::Text(256)),
+    value("model", 0x3500, Kind::Text(24)),
+    value("type", 0x3160, Kind::Text(24)),
+    value("airline", 0x3148, Kind::Text(24)),
+    value("flight_number", 0x3130, Kind::Text(12)),
+    value("destination", 0x6137, Kind::Text(5)),
+    value("ete_s", 0x6198, Kind::I32),
+    value("eta_s", 0x619C, Kind::I32),
+    value("route_length_m", 0x61A0, Kind::F64),
+    value("waypoint_count", 0x6120, Kind::I32),
+    value("waypoint_index", 0x616C, Kind::I32),
+    value("next_waypoint", 0x60A4, Kind::Text(6)),
+    value("next_waypoint_ete_s", 0x60E4, Kind::I32),
+    value("next_waypoint_latitude", 0x60AC, Kind::F64),
+    value("next_waypoint_longitude", 0x60B4, Kind::F64),
+    value("plan_file", 0x0130, Kind::FileName),
+    value("plan_file_found", 0x0130, Kind::FileFound),
 ];
 
 impl Kind {
@@ -179,11 +159,6 @@ impl Value {
             },
             _ => text(bytes),
         }
-    }
-
-    /// Whether `shown`, from [`Value::show`], tells something rather than an empty default.
-    pub fn is_given(&self, shown: &str) -> bool {
-        !self.optional || !(shown.is_empty() || shown == "0")
     }
 }
 
@@ -297,14 +272,6 @@ mod tests {
         assert_eq!(show("plan_file", &path), "LFPGEGLL.PLN");
         assert_eq!(show("plan_file_found", &path), "no");
         assert_eq!(show("plan_file_found", &[0; 256]), "");
-    }
-
-    #[test]
-    fn tells_an_empty_value_from_a_given_one() {
-        let ete = VALUES.iter().find(|value| value.name == "ete_s").unwrap();
-        assert!(!ete.is_given("0"));
-        assert!(ete.is_given("5400"));
-        assert!(VALUES[0].is_given("0"));
     }
 
     #[test]

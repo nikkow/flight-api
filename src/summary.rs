@@ -61,7 +61,8 @@ impl Summary {
     }
 }
 
-fn named(phase: Phase) -> &'static str {
+/// The phase as the window writes it.
+pub fn named(phase: Phase) -> &'static str {
     match phase {
         Phase::Gate => "Au parking",
         Phase::Taxi => "Au roulage",
@@ -73,7 +74,8 @@ fn named(phase: Phase) -> &'static str {
     }
 }
 
-fn spoken(minutes: f64) -> String {
+/// A duration as it is read aloud.
+pub fn spoken(minutes: f64) -> String {
     let minutes = minutes.round() as u64;
     match (minutes / 60, minutes % 60) {
         (0, minutes) => format!("{minutes} min"),
@@ -81,7 +83,8 @@ fn spoken(minutes: f64) -> String {
     }
 }
 
-fn thousands(number: u64) -> String {
+/// A number with its thousands apart.
+pub fn thousands(number: u64) -> String {
     match (number / 1_000, number % 1_000) {
         (0, rest) => rest.to_string(),
         (thousands, rest) => format!("{thousands}\u{a0}{rest:03}"),
