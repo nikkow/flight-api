@@ -16,9 +16,9 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetDlgItem, GetMessageW, IDC_ARROW, LoadCursorW, MB_ICONERROR, MSG, MessageBoxW,
-    PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetProcessDPIAware, SetWindowTextW, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY,
-    WM_SETFONT, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetDlgItem, GetMessageW, IDC_ARROW, LoadCursorW, LoadIconW, MB_ICONERROR, MSG,
+    MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetProcessDPIAware, SetWindowTextW, TranslateMessage, WM_APP, WM_COMMAND,
+    WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::api::board::Board;
@@ -41,6 +41,8 @@ const API_ID: i32 = 5;
 // SS_NOPREFIX: an "&" in an aircraft's name is shown as it is.
 const PLAIN_TEXT: u32 = 0x80;
 const REFRESH: u32 = WM_APP;
+// The number `build.rs` gives the icon.
+const ICON_ID: usize = 1;
 // CF_UNICODETEXT
 const CLIPBOARD_TEXT: u32 = 13;
 
@@ -131,6 +133,7 @@ fn open() -> Option<HWND> {
         let mut definition: WNDCLASSW = std::mem::zeroed();
         definition.lpfnWndProc = Some(handle);
         definition.hInstance = instance;
+        definition.hIcon = LoadIconW(instance, ICON_ID as _);
         definition.hCursor = LoadCursorW(ptr::null_mut(), IDC_ARROW);
         definition.hbrBackground = (COLOR_WINDOW + 1) as usize as _;
         definition.lpszClassName = class.as_ptr();
