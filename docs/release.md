@@ -18,7 +18,8 @@ of this repository.
    git push origin v0.2.0-beta.1
    ```
 
-3. GitHub tests and builds the program, then writes a draft release with `flightdeck-link.exe`. A
+3. GitHub tests and builds the program, then writes a draft release with
+   `flightdeck-link-<version>.exe`. A
    version with a `-` is marked as a pre-release.
 4. Read the draft, correct its notes, and publish it. Nobody is told about it before that.
 

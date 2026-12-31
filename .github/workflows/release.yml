@@ -34,4 +34,6 @@ jobs:
         run: |
           options=(--draft --verify-tag --generate-notes --title "FlightDeck Link ${TAG#v}")
           case "$TAG" in *-*) options+=(--prerelease) ;; esac
-          gh release create "$TAG" target/release/flightdeck-link.exe "${options[@]}"
+          file="flightdeck-link-${TAG#v}.exe"
+          cp target/release/flightdeck-link.exe "$file"
+          gh release create "$TAG" "$file" "${options[@]}"
