@@ -231,6 +231,7 @@ pub fn check(item: &DRAWITEMSTRUCT, is_on: bool, text: &str) {
         true => AMBER,
         false => FAINT,
     };
+    fill(item.hDC, item.rcItem, NIGHT);
     fill(item.hDC, square(0), edge);
     fill(item.hDC, square(scaled(1)), if is_on { AMBER } else { NIGHT });
     if is_on {
