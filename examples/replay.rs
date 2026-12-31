@@ -1,0 +1,93 @@
+//! Serves a recorded flight as if it were flown now, to write a client without the simulator.
+//!
+//! `cargo run --example replay -- vol.csv [speed] [port]`, with the token in `FLIGHT_API_TOKEN`.
+
+use std::collections::HashMap;
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{env, fs, process, thread};
+
+use flight_api::api::board::Board;
+use flight_api::api::server::{self, PORT};
+use flight_api::live::Live;
+use flight_api::plan::{Plan, Position, Waypoint};
+use flight_api::reading::Reading;
+
+fn main() {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let (Some(file), Ok(token)) = (arguments.first(), env::var("FLIGHT_API_TOKEN")) else {
+        eprintln!("FLIGHT_API_TOKEN=... replay <vol.csv> [speed] [port]");
+        process::exit(2);
+    };
+    let speed: f64 = arguments.get(1).map_or(1.0, |speed| speed.parse().expect("a speed"));
+    let port: u16 = arguments.get(2).map_or(PORT, |port| port.parse().expect("a port"));
+    let text = fs::read_to_string(file).expect("a record");
+    let listener = TcpListener::bind(("0.0.0.0", port)).expect("a free port");
+    println!("Listening on port {port}");
+
+    let board = Arc::new(Board::default());
+    let shared = Arc::clone(&board);
+    thread::spawn(move || server::serve(&listener, &shared, &token));
+
+    let mut lines = text.lines();
+    let columns = split(lines.next().expect("the names of the columns"));
+    let start = SystemTime::now().duration_since(UNIX_EPOCH).expect("a clock").as_secs();
+    let mut live = Live::default();
+    let mut plan = None;
+    // One line per second. The end of the record is the end of the link to the simulator.
+    let ends = std::iter::repeat_n("", 400);
+    for (now, line) in (start..).zip(lines.chain(ends)) {
+        let texts = split(line);
+        let values: HashMap<&str, &str> = columns.iter().map(String::as_str).zip(texts.iter().map(String::as_str)).collect();
+        let text = |name: &str| (*values.get(name).unwrap_or(&"")).to_owned();
+        plan = route(&text("plan_route")).map(|route| planned(&text, route)).or(plan);
+        let reading = (text("status") == "ok").then(|| Reading::new(|name| text(name).parse().unwrap_or(0.0), text));
+        let before = live.flight().map(|flight| flight.phase);
+        let change = live.observe(now, reading.as_ref(), plan.as_ref());
+        board.publish(&live, change);
+        let phase = live.flight().map(|flight| flight.phase);
+        if phase != before {
+            println!("+{:>5} s  {}", now - start, phase.map_or("no flight", |phase| phase.name()));
+        }
+        thread::sleep(Duration::from_secs_f64(1.0 / speed));
+    }
+}
+
+fn planned(text: &impl Fn(&str) -> String, route: Vec<Waypoint>) -> Plan {
+    Plan {
+        departure: text("plan_departure"),
+        destination: text("plan_destination"),
+        cruise_ft: text("plan_cruise_ft").parse().ok(),
+        route,
+    }
+}
+
+// The points as the record writes them: `ident latitude longitude;…`.
+fn route(text: &str) -> Option<Vec<Waypoint>> {
+    text.split(';')
+        .map(|point| {
+            let mut parts = point.rsplitn(3, ' ');
+            let longitude = parts.next()?.parse().ok()?;
+            let latitude = parts.next()?.parse().ok()?;
+            let ident = parts.next()?.to_owned();
+            Some(Waypoint {
+                ident,
+                position: Position { latitude, longitude },
+            })
+        })
+        .collect()
+}
+
+fn split(line: &str) -> Vec<String> {
+    let mut texts = vec![String::new()];
+    let mut quoted = false;
+    for character in line.chars() {
+        match character {
+            '"' => quoted = !quoted,
+            ',' if !quoted => texts.push(String::new()),
+            _ => texts.last_mut().expect("one text at least").push(character),
+        }
+    }
+    texts
+}
