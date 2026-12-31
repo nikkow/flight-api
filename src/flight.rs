@@ -185,6 +185,7 @@ impl Flights {
         // An empty text is one the simulator lost, not one that changed.
         for (text, before) in [
             (&mut flight.last.aircraft, before.aircraft),
+            (&mut flight.last.model, before.model),
             (&mut flight.last.airline, before.airline),
             (&mut flight.last.flight_number, before.flight_number),
         ] {

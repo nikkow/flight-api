@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::ahead::Ahead;
+use crate::aircraft::known_type;
 use crate::estimate::{self, Aircraft};
 use crate::flight::{Flight, Flights};
 use crate::plan::{Plan, Position, Waypoint};
@@ -99,6 +100,7 @@ impl Live {
     pub fn flight_json(&self) -> Value {
         let Some(flight) = self.flights.current() else { return Value::Null };
         let last = &flight.last;
+        let known = known_type(&last.model);
         json!({
             "id": flight.id,
             "phase": flight.phase.name(),
@@ -112,7 +114,8 @@ impl Live {
                 "ground_speed_kt": last.ground_speed_kt.round() as i64,
                 "heading_deg": rounded(last.heading_deg.rem_euclid(360.0), 1),
             },
-            "aircraft": given(&last.aircraft),
+            "aircraft": known.map(|(_, name)| name).or(given(&last.aircraft)),
+            "aircraft_type": known.map(|(code, _)| code),
             "airline": given(&last.airline),
             "flight_number": given(&last.flight_number),
             "departure": self.airport(|plan| &plan.departure, <[Waypoint]>::first),
@@ -198,7 +201,7 @@ mod tests {
         let flight = live.flight_json();
         assert_eq!(flight["phase"], "gate");
         assert_eq!(flight["departed_at"], Value::Null);
-        assert_eq!(flight["aircraft"], "Boeing 787-10");
+        assert_eq!((&flight["aircraft"], &flight["aircraft_type"]), (&json!("Boeing 787-10"), &json!("B78X")));
         assert_eq!(flight["departure"], json!({"ident": "LFPG", "lat": 49.01, "lon": 2.55}));
         assert_eq!(flight["destination"]["ident"], "EGLL");
         assert!((190.0..200.0).contains(&flight["distance_left_nm"].as_f64().unwrap()));
@@ -233,6 +236,18 @@ mod tests {
             flight["remaining_s"].as_f64().unwrap()
         };
         assert!((left(1.0) / left(4.0) - 4.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn falls_back_on_the_livery_of_an_unknown_type() {
+        let mut live = Live::default();
+        let model = "ZZZZ".to_owned();
+        live.observe(0, Some(&Reading { model, ..parked() }), None);
+        let flight = live.flight_json();
+        assert_eq!(
+            (&flight["aircraft"], &flight["aircraft_type"]),
+            (&json!("Boeing 787-10 Air France"), &Value::Null)
+        );
     }
 
     #[test]

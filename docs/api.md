@@ -38,7 +38,8 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.50:47800/v1/flight
       "ground_speed_kt": 192,
       "heading_deg": 264.6
     },
-    "aircraft": "Boeing 787-10 Air France",
+    "aircraft": "Boeing 787-10",
+    "aircraft_type": "B78X",
     "airline": "AIRFRANCE",
     "flight_number": "1252",
     "departure": { "ident": "LFPG", "lat": 49.009722, "lon": 2.547778 },
@@ -59,7 +60,9 @@ Outside a flight, the answer is `{"flight": null}`, with the same status 200.
 | `started_at` | when the aircraft was loaded, UTC |
 | `departed_at` | when it first moved, UTC, or `null` |
 | `position` | degrees, feet, knots; the heading is true, not magnetic |
-| `aircraft`, `airline`, `flight_number` | as the aircraft fills them, or `null` |
+| `aircraft` | the name of its type, or of its livery when the type is unknown, or `null` |
+| `aircraft_type` | ICAO code, or `null` when unknown |
+| `airline`, `flight_number` | as the aircraft fills them, or `null` |
 | `departure`, `destination` | from the flight plan loaded in the simulator, or `null` |
 | `distance_left_nm` | along the route, or `null` |
 | `remaining_s` | an estimate in real seconds, the simulation rate included, or `null` |
