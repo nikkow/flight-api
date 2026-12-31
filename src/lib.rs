@@ -10,6 +10,8 @@ pub mod details;
 pub mod estimate;
 pub mod flight;
 pub mod fsuipc;
+#[cfg(windows)]
+pub mod https;
 pub mod live;
 pub mod plan;
 pub mod probe;
@@ -17,6 +19,7 @@ pub mod reading;
 pub mod settings;
 pub mod summary;
 pub mod track;
+pub mod update;
 pub mod values;
 #[cfg(windows)]
 pub mod window;
