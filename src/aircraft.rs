@@ -82,6 +82,7 @@ const TYPES: &[(&str, &str)] = &[
     ("DC6", "Douglas DC-6"),
     ("DH8D", "Dash 8 Q400"),
     ("DHC6", "Twin Otter"),
+    ("DR40", "Robin DR400"),
     ("E135", "Embraer ERJ-135"),
     ("E145", "Embraer ERJ-145"),
     ("E170", "Embraer E170"),
@@ -125,6 +126,7 @@ mod tests {
     #[test]
     fn names_a_type() {
         assert_eq!(known_type("B78X"), Some(("B78X", "Boeing 787-10")));
+        assert_eq!(known_type("DR40"), Some(("DR40", "Robin DR400")));
         assert_eq!(known_type("a20n"), Some(("A20N", "Airbus A320neo")));
         assert_eq!(known_type("TT:ATCCOM.AC_MODEL_A20N"), Some(("A20N", "Airbus A320neo")));
         assert_eq!(known_type("ATCCOM.AC_MODEL C172.0.text"), Some(("C172", "Cessna 172")));
