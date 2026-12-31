@@ -34,3 +34,6 @@ From macOS or Linux, add `--target x86_64-pc-windows-gnu` to the build (needs mi
 ## Licence
 
 GPL-3.0
+
+The names of airports come from [OurAirports](https://ourairports.com/data/), in the public domain;
+`data/airports.py` updates them.

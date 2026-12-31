@@ -42,8 +42,8 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.50:47800/v1/flight
     "aircraft_type": "B78X",
     "airline": "AIRFRANCE",
     "flight_number": "1252",
-    "departure": { "ident": "LFPG", "lat": 49.009722, "lon": 2.547778 },
-    "destination": { "ident": "EGLL", "lat": 51.4775, "lon": -0.461389 },
+    "departure": { "ident": "LFPG", "name": "Charles de Gaulle", "lat": 49.009722, "lon": 2.547778 },
+    "destination": { "ident": "EGLL", "name": "London Heathrow", "lat": 51.4775, "lon": -0.461389 },
     "distance_left_nm": 172.5,
     "remaining_s": 2110
   }
@@ -63,7 +63,7 @@ Outside a flight, the answer is `{"flight": null}`, with the same status 200.
 | `aircraft` | the name of its type, or of its livery when the type is unknown, or `null` |
 | `aircraft_type` | ICAO code, or `null` when unknown |
 | `airline`, `flight_number` | as the aircraft fills them, or `null` |
-| `departure`, `destination` | from the flight plan loaded in the simulator, or `null` |
+| `departure`, `destination` | from the flight plan loaded in the simulator, or `null`; `name` is `null` for an unknown airport |
 | `distance_left_nm` | along the route, or `null` |
 | `remaining_s` | an estimate in real seconds, the simulation rate included, or `null` |
 

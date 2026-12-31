@@ -2,6 +2,7 @@
 
 pub mod ahead;
 pub mod aircraft;
+pub mod airports;
 pub mod api;
 pub mod clock;
 pub mod derived;
