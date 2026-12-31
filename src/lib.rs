@@ -3,9 +3,11 @@
 pub mod clock;
 pub mod derived;
 pub mod estimate;
+pub mod flight;
 pub mod fsuipc;
 pub mod plan;
 pub mod probe;
+pub mod reading;
 pub mod values;
 #[cfg(windows)]
 pub mod window;

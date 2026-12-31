@@ -205,6 +205,15 @@ impl Sample {
         value.number(bytes).unwrap_or_else(|| panic!("{name} is not a number"))
     }
 
+    /// The text called `name`.
+    ///
+    /// # Panics
+    /// When [`VALUES`] has no such value.
+    pub fn text(&self, name: &str) -> String {
+        let (value, bytes) = self.find(name);
+        value.show(bytes)
+    }
+
     /// The whole path of the flight plan, not to be shown: its folders name the Windows user.
     pub fn plan_path(&self) -> String {
         text(self.find("plan_file").1)
