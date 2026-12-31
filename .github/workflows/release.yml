@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  draft:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      - name: Check that the tag is the version of the program
+        run: |
+          # jq ends its lines as Windows does.
+          version=$(cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[0].version' | tr -d '\r')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG, but Cargo.toml says $version"
+            exit 1
+          fi
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      # A draft: a person reads it, then publishes it. The program ignores drafts.
+      - name: Draft the release
+        run: |
+          options=(--draft --verify-tag --generate-notes --title "FlightDeck Link ${TAG#v}")
+          case "$TAG" in *-*) options+=(--prerelease) ;; esac
+          gh release create "$TAG" target/release/flightdeck-link.exe "${options[@]}"
