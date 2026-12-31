@@ -6,6 +6,7 @@ pub mod derived;
 pub mod estimate;
 pub mod flight;
 pub mod fsuipc;
+pub mod live;
 pub mod plan;
 pub mod probe;
 pub mod reading;
