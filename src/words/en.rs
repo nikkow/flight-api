@@ -67,7 +67,7 @@ pub static ENGLISH: Words = Words {
     replace: "Replace",
     network: "Network",
     port: "Port",
-    pace: "Send the flight",
+    pace: "Send flight every",
     port_warning: ["Your connected displays must use this port.", "Enter it in their configuration."],
     record: "Record the flights (CSV files)",
     browse: "Browse",
