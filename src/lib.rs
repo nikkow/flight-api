@@ -1,6 +1,11 @@
 //! Reads a flight in Microsoft Flight Simulator through FSUIPC.
 
+pub mod clock;
+pub mod derived;
 pub mod estimate;
 pub mod fsuipc;
 pub mod plan;
+pub mod probe;
 pub mod values;
+#[cfg(windows)]
+pub mod window;
