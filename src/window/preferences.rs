@@ -211,14 +211,18 @@ pub fn refresh() {
     }
 }
 
+fn buttons() -> impl Iterator<Item = i32> {
+    let paces = (0..PACES.len() as i32).map(|index| PACE_ID + index);
+    BUTTONS.into_iter().map(|(id, ..)| id).chain(paces)
+}
+
 // Shows, hides and enables what the choices made so far call for, then draws all of it again.
 fn arrange(window: HWND) {
     let Some((asks, renewing, records)) = with(|draft| (draft.new.asks_token, draft.is_renewing, draft.new.records)) else {
         return;
     };
     let is_checking = matches!(*super::updates(), Update::Checking);
-    let paces = (0..PACES.len() as i32).map(|index| PACE_ID + index);
-    for id in BUTTONS.into_iter().map(|(id, ..)| id).chain([PORT_ID]).chain(paces) {
+    for id in buttons().chain([PORT_ID]) {
         let is_shown = match id {
             KEEP_ID | REPLACE_ID => renewing,
             COPY_ID | PORT_ID | PACE_ID.. => !renewing,
@@ -299,11 +303,7 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
 fn focused(window: HWND) -> i32 {
     // SAFETY: `window` is open.
     let focus = unsafe { GetFocus() };
-    let paces = (0..PACES.len() as i32).map(|index| PACE_ID + index);
-    BUTTONS
-        .into_iter()
-        .map(|(id, ..)| id)
-        .chain(paces)
+    buttons()
         // SAFETY: `window` is open.
         .find(|&id| !focus.is_null() && unsafe { GetDlgItem(window, id) } == focus)
         .unwrap_or(SAVE_ID)
