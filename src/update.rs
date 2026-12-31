@@ -93,11 +93,13 @@ pub fn compare(current: &str, releases: &str, prereleases: bool) -> Update {
 /// Asks GitHub. Takes up to a few seconds.
 #[cfg(windows)]
 pub fn check(prereleases: bool) -> Update {
+    releases().map_or(Update::Unknown, |releases| compare(VERSION, &releases, prereleases))
+}
+
+#[cfg(windows)]
+fn releases() -> Result<String, crate::https::Failure> {
     let path = env!("CARGO_PKG_REPOSITORY").replace("https://github.com", "/repos");
-    match crate::https::get("api.github.com", &format!("{path}/releases?per_page=30")) {
-        Some(releases) => compare(VERSION, &releases, prereleases),
-        None => Update::Unknown,
-    }
+    crate::https::get("api.github.com", &format!("{path}/releases?per_page=30"))
 }
 
 #[cfg(test)]
@@ -155,6 +157,7 @@ mod tests {
     #[cfg(windows)]
     #[ignore = "asks GitHub"]
     fn reaches_github() {
-        assert_ne!(check(true), Update::Unknown);
+        let releases = releases().expect("an answer");
+        assert_ne!(compare(VERSION, &releases, true), Update::Unknown, "{releases}");
     }
 }
