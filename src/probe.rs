@@ -6,14 +6,22 @@ use std::path::Path;
 #[cfg(windows)]
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 #[cfg(windows)]
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
+use crate::api::board::Board;
 use crate::clock::Utc;
 use crate::derived::DERIVED;
 #[cfg(windows)]
-use crate::derived::Follower;
+use crate::derived::{route, texts};
 #[cfg(windows)]
 use crate::fsuipc::{Error, Link};
+#[cfg(windows)]
+use crate::live::Live;
+#[cfg(windows)]
+use crate::plan::PlanFile;
+#[cfg(windows)]
+use crate::reading::Reading;
 #[cfg(windows)]
 use crate::values::Sample;
 use crate::values::VALUES;
@@ -94,15 +102,17 @@ fn quoted(text: &str) -> String {
     }
 }
 
-/// Adds a line to `record` every second until `stop` is closed, and gives `show` the two columns to display.
+/// Reads the simulator every second until `stop` is closed: adds a line to `record`, tells `board` about the
+/// flight, and gives `show` the two columns to display.
 ///
 /// # Errors
 /// When the record cannot be written.
 #[cfg(windows)]
-pub fn run<W: Write>(file: &str, mut record: Record<W>, stop: &Receiver<()>, show: impl Fn([String; 2])) -> io::Result<()> {
+pub fn run<W: Write>(file: &str, mut record: Record<W>, stop: &Receiver<()>, board: &Board, show: impl Fn([String; 2])) -> io::Result<()> {
     let ranges: Vec<_> = VALUES.iter().map(|value| value.range()).collect();
     let mut link: Option<Link> = None;
-    let mut follower = Follower::default();
+    let mut plan = PlanFile::default();
+    let mut live = Live::default();
     let mut next = Instant::now();
     loop {
         let read = match link.take() {
@@ -114,16 +124,22 @@ pub fn run<W: Write>(file: &str, mut record: Record<W>, stop: &Receiver<()>, sho
             link = Some(open);
             Ok(Sample(bytes))
         });
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         match read {
             Ok(sample) => {
-                let derived = follower.follow(&sample);
+                let new_plan = plan.follow(&sample.plan_path());
+                let change = live.observe(now, Some(&Reading::from(&sample)), plan.plan());
+                board.publish(&live, change);
                 let mut shown = sample.shown();
-                shown.extend(derived.shown);
-                record.add(Utc::now(), Ok((&shown, &derived.route)))?;
+                shown.extend(texts(&plan, &live));
+                let route = plan.plan().filter(|_| new_plan).map(route).unwrap_or_default();
+                record.add(Utc::at(now), Ok((&shown, &route)))?;
                 show(describe(file, &shown, record.given()));
             }
             Err(error) => {
-                record.add(Utc::now(), Err(&error.to_string()))?;
+                let change = live.observe(now, None, None);
+                board.publish(&live, change);
+                record.add(Utc::at(now), Err(&error.to_string()))?;
                 show([format!("Fichier : {file}\n\n{}", explain(error)), String::new()]);
             }
         }
@@ -195,7 +211,7 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 3);
-        assert!(lines[0].ends_with(",minutes_left,plan_route"));
+        assert!(lines[0].ends_with(",phase,plan_route"));
         assert!(lines[1].starts_with("1970-01-01T00:00:00Z,ok,0,"));
         assert!(lines[1].ends_with(",LFPG 49 2;EGLL 51 0"));
         assert!(lines[2].starts_with("1970-01-01T00:00:01Z,FSUIPC is not running,,"));
@@ -227,14 +243,14 @@ mod tests {
         let mut before = vec![false; COLUMNS];
         before[VALUES.iter().position(|value| value.name == "flight_number").unwrap()] = true;
         let mut shown = sample("LFPG");
-        shown[COLUMNS - 1] = "72".to_owned();
+        shown[COLUMNS - 1] = "climb".to_owned();
         let [aircraft, flight] = describe("vol.csv", &shown, &before);
         assert_eq!(aircraft.lines().count() + flight.lines().count(), COLUMNS + 2);
         assert!(aircraft.contains("Au sol (1 = oui)            0\n"));
         assert!(flight.contains("Destination FSUIPC          LFPG\n"));
         assert!(flight.contains("Temps restant FSUIPC (s)    jamais reçu\n"));
         assert!(flight.contains("Numéro de vol               vide\n"));
-        assert!(flight.contains("Temps restant calculé (min) 72\n"));
+        assert!(flight.contains("Phase                       climb\n"));
     }
 
     #[test]

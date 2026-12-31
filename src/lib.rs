@@ -11,6 +11,7 @@ pub mod live;
 pub mod plan;
 pub mod probe;
 pub mod reading;
+pub mod settings;
 pub mod track;
 pub mod values;
 #[cfg(windows)]
