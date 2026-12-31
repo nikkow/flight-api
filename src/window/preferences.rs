@@ -15,9 +15,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, Se
 use windows_sys::Win32::UI::Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW, SHGetPathFromIDListEx};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, EN_CHANGE, ES_NUMBER, GetClientRect, GetDlgItem, GetWindowRect,
-    GetWindowTextW, IDC_ARROW, IDCANCEL, IDOK, IsDialogMessageW, KillTimer, LoadCursorW, MSG, RegisterClassW, SW_HIDE, SW_SHOW, SendMessageW, SetTimer,
-    SetWindowTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSW, WS_CAPTION,
-    WS_CHILD, WS_CLIPCHILDREN, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    GetWindowTextW, IDC_ARROW, IDCANCEL, IDOK, IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MSG, RegisterClassW, SW_HIDE, SW_SHOW, SendMessageW,
+    SetTimer, SetWindowTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSW,
+    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 use super::draw::{self, AMBER, DIM, FAINT, IVORY, LINE, MARGIN, PANEL, fonts};
@@ -116,6 +116,7 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
         let mut definition: WNDCLASSW = std::mem::zeroed();
         definition.lpfnWndProc = Some(handle);
         definition.hInstance = instance;
+        definition.hIcon = LoadIconW(instance, super::ICON_ID as _);
         definition.hCursor = LoadCursorW(ptr::null_mut(), IDC_ARROW);
         definition.lpszClassName = class.as_ptr();
         // Refused the second time: the class is still there.
@@ -382,13 +383,17 @@ fn port_changed(window: HWND) {
     unsafe { RedrawWindow(window, &below, ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE) };
 }
 
+fn port(text: &str) -> Option<u16> {
+    text.parse().ok().filter(|&port| port > 0)
+}
+
 fn save(window: HWND) {
-    let Some((new, port)) = with(|draft| (draft.new.clone(), draft.port.clone())) else {
+    let Some((new, port)) = with(|draft| (draft.new.clone(), port(&draft.port))) else {
         return;
     };
-    let saved = match port.parse() {
-        Ok(port) if port > 0 => super::apply(Settings { port, ..new }),
-        _ => Err("Le port va de 1 à 65535.".to_owned()),
+    let saved = match port {
+        Some(port) => super::apply(Settings { port, ..new }),
+        None => Err("Le port va de 1 à 65535.".to_owned()),
     };
     match saved {
         Ok(()) => close(),
@@ -554,7 +559,7 @@ unsafe fn network(dc: HDC, draft: &Draft) {
         draw::row(dc, fonts().text, DIM, draw::area(MARGIN, PORT_Y + 4, 160, 20), "Port", false);
         draw::fill(dc, draw::area(MARGIN + COLUMN - 90, PORT_Y, 90, 28), PANEL);
         draw::row(dc, fonts().text, DIM, draw::area(MARGIN, PORT_Y + 42, 130, 20), "Envoi du vol", false);
-        if draft.port != draft.kept.port.to_string() {
+        if port(&draft.port).is_some_and(|port| port != draft.kept.port) {
             let lines = ["Vos écrans reliés devront utiliser ce port.", "Reportez-le dans leur configuration."];
             draw::warning(dc, MARGIN, WARNING_Y, COLUMN, &lines);
         }
@@ -611,7 +616,10 @@ pub mod tests {
         let type_port = |port: &str| unsafe { SetWindowTextW(GetDlgItem(window, PORT_ID), wide(port).as_ptr()) };
         let token = || with(|draft| draft.new.token.clone()).unwrap();
 
-        camera.see(window, "settings");
+        // Windows' own grey shows wherever a control is not drawn.
+        let (_, _, pixels) = camera.see(window, "settings");
+        let grey = pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[..3] == [0xF0; 3]).count();
+        assert_eq!(grey, 0);
         for id in [REVEAL_ID, PRERELEASES_ID] {
             click(id);
         }
