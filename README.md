@@ -35,6 +35,9 @@ The token, the port, the recordings, the updates and the language are chosen in 
 [docs/start.md](docs/start.md) goes from a first try in a browser to a first program.
 [docs/api.md](docs/api.md) describes everything the API gives.
 
+The same pages exist in [French](docs/fr/start.md) and in [German](docs/de/start.md). The website shows all three: change them
+together.
+
 ## Recordings
 
 Leave the window open during the flight. The program writes a line per
