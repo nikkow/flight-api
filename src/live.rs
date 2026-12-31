@@ -11,7 +11,7 @@ use crate::plan::{Plan, Position, Waypoint};
 use crate::reading::Reading;
 use crate::track::{Change, Track};
 
-/// A plan starting farther than this from the aircraft is another flight's, left in the simulator.
+/// An aircraft within this of an airport is at it. A plan starting farther is another flight's, left in the simulator.
 const SAME_AIRPORT_NM: f64 = 10.0;
 
 /// Everything known about the current flight.
@@ -75,6 +75,8 @@ impl Live {
             self.minutes = self
                 .distance_nm
                 .map(|distance| estimate::minutes_left(aircraft, distance, cruise_ft) / reading.rate);
+        } else if flight.landed && own.is_some_and(|plan| ends_at(plan, reading.position)) {
+            self.distance_nm = Some(0.0);
         }
 
         if flight.departed_at.is_some() && flight.is_under_way() {
@@ -176,6 +178,10 @@ fn starts_at(plan: &Plan, start: Position) -> bool {
     plan.route.first().is_none_or(|first| first.position.distance_nm(start) <= SAME_AIRPORT_NM)
 }
 
+fn ends_at(plan: &Plan, position: Position) -> bool {
+    plan.route.last().is_some_and(|last| last.position.distance_nm(position) <= SAME_AIRPORT_NM)
+}
+
 fn given(text: &str) -> Option<&str> {
     Some(text).filter(|text| !text.is_empty())
 }
@@ -236,6 +242,38 @@ mod tests {
         assert_eq!(track["track"], json!([]));
         assert_eq!(track["ahead"], json!([[49.785, 2.37], [51.47, -0.46]]));
         assert_eq!(live.observe(1, Some(&parked()), Some(&plan((49.01, 2.55)))), Change::None);
+    }
+
+    #[test]
+    fn has_nothing_left_to_fly_once_landed_at_the_destination() {
+        let distance_after_landing_at = |latitude, longitude| {
+            let mut live = Live::default();
+            let plan = plan((49.01, 2.55));
+            let position = Position { latitude, longitude };
+            let landed = Reading {
+                ground_speed_kt: 15.0,
+                position,
+                ..parked()
+            };
+            live.observe(0, Some(&parked()), Some(&plan));
+            // Half an hour of flight, a minute at a time: a sudden move would be another flight.
+            for minute in 1..=30 {
+                let part = minute as f64 / 30.0;
+                let position = Position {
+                    latitude: 49.0 + (latitude - 49.0) * part,
+                    longitude: 2.5 + (longitude - 2.5) * part,
+                };
+                live.observe(minute * 60, Some(&Reading { position, ..flying() }), Some(&plan));
+            }
+            for now in 1801..=1810 {
+                live.observe(now, Some(&landed), Some(&plan));
+            }
+            let flight = live.flight_json();
+            assert_eq!((&flight["phase"], &flight["remaining_s"]), (&json!("taxi"), &Value::Null));
+            flight["distance_left_nm"].clone()
+        };
+        assert_eq!(distance_after_landing_at(51.48, -0.45), json!(0.0));
+        assert_eq!(distance_after_landing_at(50.9, 1.95), Value::Null, "diverted");
     }
 
     #[test]
