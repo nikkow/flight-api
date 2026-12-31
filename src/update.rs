@@ -157,7 +157,11 @@ mod tests {
     #[cfg(windows)]
     #[ignore = "asks GitHub"]
     fn reaches_github() {
-        let releases = releases().expect("an answer");
-        assert_ne!(compare(VERSION, &releases, true), Update::Unknown, "{releases}");
+        match releases() {
+            Ok(releases) => assert_ne!(compare(VERSION, &releases, true), Update::Unknown, "{releases}"),
+            // Too many requests from the address that the machines of the check share.
+            Err(crate::https::Failure::Status(403 | 429)) => {}
+            Err(failure) => panic!("{failure:?}"),
+        }
     }
 }
