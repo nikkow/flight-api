@@ -44,7 +44,7 @@ You get the same answer as in the browser. On a Mac or on Linux, write `curl` in
 ## Your first program
 
 This one is in [Python](https://www.python.org/), and needs nothing else. Save it as `flight.py`, put your address and your
-token at the top, then run `python flight.py`:
+token at the top. Then open PowerShell in the folder of this file and run `python flight.py`:
 
 ```python
 import json
