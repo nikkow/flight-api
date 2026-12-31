@@ -1,6 +1,7 @@
 //! One HTTPS request, with what Windows has: no TLS library to carry.
 
 use std::ffi::c_void;
+use std::io;
 use std::ptr;
 
 use windows_sys::Win32::Networking::WinHttp::{
@@ -17,8 +18,8 @@ const LONGEST: usize = 1 << 20;
 struct Handle(*mut c_void);
 
 impl Handle {
-    fn new(handle: *mut c_void) -> Option<Self> {
-        (!handle.is_null()).then_some(Self(handle))
+    fn new(handle: *mut c_void) -> Result<Self, Failure> {
+        if handle.is_null() { Err(failure()) } else { Ok(Self(handle)) }
     }
 }
 
@@ -29,8 +30,26 @@ impl Drop for Handle {
     }
 }
 
-/// The text at `path` on `host`, `None` when it does not come whole.
-pub fn get(host: &str, path: &str) -> Option<String> {
+/// Why a text did not come.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The error Windows gives.
+    System(i32),
+    /// The server answered something else than 200.
+    Status(u32),
+    /// Too long, or not a text.
+    Unreadable,
+}
+
+fn failure() -> Failure {
+    Failure::System(io::Error::last_os_error().raw_os_error().unwrap_or_default())
+}
+
+/// The text at `path` on `host`.
+///
+/// # Errors
+/// When it does not come whole.
+pub fn get(host: &str, path: &str) -> Result<String, Failure> {
     let [agent, host, path] = [AGENT, host, path].map(|text| text.encode_utf16().chain([0]).collect::<Vec<u16>>());
     // SAFETY: every string ends with a zero and outlives the calls; the handles are open, and
     // the buffers as long as said.
@@ -48,23 +67,26 @@ pub fn get(host: &str, path: &str) -> Option<String> {
             WINHTTP_FLAG_SECURE,
         ))?;
         if WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(request.0, ptr::null_mut()) == 0 {
-            return None;
+            return Err(failure());
         }
         let (mut status, mut length) = (0_u32, size_of::<u32>() as u32);
         let query = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
         WinHttpQueryHeaders(request.0, query, ptr::null(), (&raw mut status).cast(), &mut length, ptr::null_mut());
         if status != 200 {
-            return None;
+            return Err(Failure::Status(status));
         }
         let mut text = Vec::new();
         let mut part = [0_u8; 4_096];
         loop {
             let mut read = 0;
-            if WinHttpReadData(request.0, part.as_mut_ptr().cast(), part.len() as u32, &mut read) == 0 || text.len() > LONGEST {
-                return None;
+            if WinHttpReadData(request.0, part.as_mut_ptr().cast(), part.len() as u32, &mut read) == 0 {
+                return Err(failure());
+            }
+            if text.len() > LONGEST {
+                return Err(Failure::Unreadable);
             }
             if read == 0 {
-                return String::from_utf8(text).ok();
+                return String::from_utf8(text).map_err(|_| Failure::Unreadable);
             }
             text.extend(&part[..read as usize]);
         }
