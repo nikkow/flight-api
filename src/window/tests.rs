@@ -144,7 +144,9 @@ fn draws_every_state() {
         *updates() = found;
         show_updates(window);
     };
-    let has_amber = |(_, _, pixels): &(i32, i32, Vec<u8>)| pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[..3] == [0x41, 0xA5, 0xF2]).count() > 300;
+    // Less than the progress drawn, more than the amber text, whatever the scale.
+    let bar = (draw::scaled(20) * draw::scaled(20)) as usize;
+    let has_amber = |(_, _, pixels): &(i32, i32, Vec<u8>)| pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[..3] == [0x41, 0xA5, 0xF2]).count() > bar;
 
     update(Update::Current);
     show(Summary::message("En attente", "Lancez Flight Simulator et FSUIPC7."));
@@ -157,7 +159,10 @@ fn draws_every_state() {
     ));
     assert!(has_amber(&see("flight")));
     // The progress of the flight before leaves nothing behind.
-    show(flight("35 min de vol", "Sans plan de vol", None, "Robin DR400   2\u{a0}400 ft   100 kt"));
+    show(Summary {
+        flight_number: String::new(),
+        ..flight("35 min de vol", "Sans plan de vol", None, "Robin DR400   2\u{a0}400 ft   115 kt")
+    });
     assert!(!has_amber(&see("no-plan")));
 
     let small = see("no-plan");
