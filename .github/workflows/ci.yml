@@ -21,6 +21,13 @@ jobs:
         env:
           FLIGHTDECK_CAPTURES: ${{ github.workspace }}/captures
       - run: cargo test --locked -- --ignored reaches_github
+      - name: Take sharper pictures of the window
+        run: |
+          mkdir captures/sharp
+          .github/scripts/sharpen-screen.ps1
+          cargo test --locked draws_every_state
+        env:
+          FLIGHTDECK_CAPTURES: ${{ github.workspace }}/captures/sharp
       - run: cargo build --release --locked
       - uses: actions/upload-artifact@v7
         with:
