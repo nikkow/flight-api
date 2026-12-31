@@ -8,6 +8,7 @@ pub mod fsuipc;
 pub mod plan;
 pub mod probe;
 pub mod reading;
+pub mod track;
 pub mod values;
 #[cfg(windows)]
 pub mod window;
