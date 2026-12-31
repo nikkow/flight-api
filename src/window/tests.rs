@@ -38,10 +38,6 @@ fn picture(window: HWND) -> (i32, i32, Vec<u8>) {
     // SAFETY: every object is created, used and released here; `pixels` has the size asked for.
     unsafe {
         UpdateWindow(window);
-        // A window just resized is black where it grew, until Windows has shown it.
-        for _ in 0..3 {
-            DwmFlush();
-        }
         let mut area = draw::area(0, 0, 0, 0);
         GetWindowRect(window, &mut area);
         let (width, height) = (area.right - area.left, area.bottom - area.top);
@@ -65,6 +61,29 @@ fn picture(window: HWND) -> (i32, i32, Vec<u8>) {
         ReleaseDC(ptr::null_mut(), desktop);
         (width, height, pixels)
     }
+}
+
+/// Waits for the picture of a window just enlarged: Windows leaves it black where it grew when the
+/// drawing comes before the new size is on screen.
+fn wait_for_corner(window: HWND) {
+    let is_drawn = || {
+        let (width, height, pixels) = picture(window);
+        // Inside the frame.
+        let corner = (height - draw::scaled(20)) * width - draw::scaled(20);
+        pixels.as_chunks::<4>().0[corner as usize][..3] == [0x32, 0x26, 0x0C]
+    };
+    for _ in 0..100 {
+        pump();
+        if is_drawn() {
+            return;
+        }
+        // SAFETY: `window` is open.
+        unsafe {
+            DwmFlush();
+            RedrawWindow(window, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+        }
+    }
+    panic!("the window stays black where it grew");
 }
 
 fn save(path: &Path, (width, height, pixels): &(i32, i32, Vec<u8>)) {
@@ -222,10 +241,8 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
     refresh(window);
     PRERELEASES.store(true, Ordering::Relaxed);
     update(Update::Available("0.2.0-beta.1".to_owned()));
+    wait_for_corner(window);
     let large = see("details");
-    // The bottom right corner is part of the details, inside the frame.
-    let corner = ((large.1 - draw::scaled(20)) * large.0 - draw::scaled(20)) as usize;
-    assert_eq!(large.2.as_chunks::<4>().0[corner][..3], [0x32, 0x26, 0x0C]);
     assert!(large.0 > small.0 && large.1 > small.1);
     toggle_details(window);
     screen().columns = Default::default();
