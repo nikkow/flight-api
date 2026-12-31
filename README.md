@@ -15,7 +15,7 @@ Early work, not yet proven over a whole flight.
 
 Needs [FSUIPC7](https://fsuipc.com/fsuipc7/), the free version is enough.
 
-Take `flightdeck-link.exe` from the [releases](https://github.com/nikkow/flightdeck-link/releases).
+Take `flightdeck-link-<version>.exe` from the [releases](https://github.com/nikkow/flightdeck-link/releases).
 
 Open it beside the simulator. Its window sums up the flight and shows the
 address of the API; its buttons copy the access token, open the folder of the records, and show
