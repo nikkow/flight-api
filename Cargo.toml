@@ -1,6 +1,6 @@
 [package]
 name = "flightdeck-link"
-version = "0.2.0-beta.1"
+version = "0.2.0-beta.2"
 edition = "2024"
 description = "Tells about the current flight in Microsoft Flight Simulator, from FSUIPC"
 license = "GPL-3.0-only"
