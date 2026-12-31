@@ -1,4 +1,9 @@
-# FlightDeck Link
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-on-dark.svg">
+    <img src="docs/brand/logo-on-light.svg" alt="FlightDeck Link" width="400">
+  </picture>
+</h1>
 
 A small Windows program that runs beside Microsoft Flight Simulator 2020 and tells about the
 current flight over HTTP on the local network: position, phase, path, time left. For a wall
