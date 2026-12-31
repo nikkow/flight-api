@@ -1,7 +1,9 @@
 # Settings
 
-The "Settings" button of the window opens them. Nothing changes before "Save"; everything then applies at once, without a
-restart.
+Press "Settings" in the window of FlightDeck Link. Your choices are kept when you press "Save", and apply at once: there is
+nothing to restart.
+
+You can leave everything as it is. These are the choices made for you at first:
 
 | Setting | At first |
 |---|---|
@@ -15,45 +17,58 @@ restart.
 
 ## Access
 
-**Ask for a token**: an app must show the token of the program to read the flight. Without it, any device on the network can
-read your flight.
+**Ask for a token.** The token is a password for your apps: those that do not send it get no answer. Leave this on, unless you
+trust every device on your network. When it is off, any of them can read your flight.
 
-The token is made at the first start. It is hidden: the eye shows it, "Copy the token" copies it for your app. The round
-arrow makes a new one, after a confirmation. Your connected displays then lose the flight until the new token is entered
-there.
+FlightDeck Link makes the token by itself, and shows only its beginning:
+
+- the eye shows it whole;
+- "Copy the token" copies it, ready to paste in your app;
+- the round arrow replaces it, for example if someone saw it. Your apps then stop receiving the flight until you give them the
+  new one.
 
 ## Network
 
-**Port**: from 1 to 65535. Choose another one when the window says that it is already in use, then enter it in your connected
-displays.
+**Port.** A PC runs many programs that answer on the network. The port is the number that tells them apart, and the last part
+of the address in the window. Change it only when the window says that it is already in use: pick another number, up to 65535,
+for example 47801. Then put the new address in your apps.
 
-**Send flight every**: 1, 2, 5 or 10 seconds. It sets how often the events of the API are sent. A new phase of the flight is
-sent without waiting for its turn.
+**Send flight every.** Some apps stay connected and receive the flight as it moves, instead of asking again and again. This is
+the time between two updates: 1, 2, 5 or 10 seconds. One second gives the smoothest movement on a map. Choose more for a slow
+device. A new phase of the flight, such as the start of the descent, is always sent at once.
 
-Changing the token, the port or this pace closes the connections: your displays have to connect again.
+When you change the token, the port or this pace, connected apps are cut off and have to connect again.
 
 ## Recordings
 
-**Record the flights**: the program writes a line per second in `vol-<date>.csv`, from its start until it is closed. "Browse"
-chooses the folder. A change here starts a new file.
+**Record the flights.** FlightDeck Link writes everything it reads, once a second, in a file named `vol-<date>.csv`. You can
+open it in a spreadsheet such as Excel, for example to draw the altitude of a flight. There is one file from the moment you
+open the program until you close it.
 
-When the file cannot be written, a full disk for example, the recording stops and the flight is still followed.
+"Browse" chooses the folder of these files. When you change it, a new file starts there.
+
+If the disk is full or unplugged, the recording stops, but your apps still receive the flight.
 
 ## Updates
 
-**Check at startup**: the program asks GitHub whether a newer version is published, and shows a link to it. It downloads and
-installs nothing by itself. "Check" asks at once.
+**Check at startup.** FlightDeck Link asks GitHub, the site where it is published, whether there is a newer version. If so, a
+link shows in the window. Nothing is downloaded or installed without you. "Check" asks right now.
 
-**Also get pre-releases**: offers the versions still being tested too. They may be unstable: for an important flight, prefer a
-stable version.
+**Also get pre-releases.** Pre-releases are versions still being tested. You get what is new earlier, but they may be unstable:
+for an important flight, prefer a stable version.
 
 ## Language
 
-French, English or German. Until you choose one, the window follows Windows, or is in English when Windows is in another
-language. The API and the CSV files stay the same in every language.
+The window is in French, English or German. At first it follows Windows, or is in English when Windows is in another language.
+What your apps receive does not change with the language.
 
-## Where they are kept
+## If the settings cannot be read
 
-In `%LOCALAPPDATA%\flightdeck-link\settings.json`: a new version of the program finds them again. If the program says that
-this file cannot be read, delete it and start the program again. Every setting is then back to its first value, with a new
-token.
+FlightDeck Link says so when it opens. The settings are in this file:
+
+```
+%LOCALAPPDATA%\flightdeck-link\settings.json
+```
+
+Paste this line in the address bar of the File Explorer to find it. Delete the file, then open FlightDeck Link again: every
+setting is back to its first value, with a new token to copy into your apps.
