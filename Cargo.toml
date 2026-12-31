@@ -1,0 +1,15 @@
+[package]
+name = "flight-api"
+version = "0.1.0"
+edition = "2024"
+description = "Tells about the current flight in Microsoft Flight Simulator, from FSUIPC"
+license = "GPL-3.0-only"
+repository = "https://github.com/nikkow/flight-api"
+publish = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
