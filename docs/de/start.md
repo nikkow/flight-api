@@ -20,7 +20,7 @@ Ersetzen Sie in allen Beispielen `192.168.1.50:47800` durch die Adresse aus Ihre
 Ein Browser kann das Token nicht mitsenden, also das Passwort, das Ihren Flug schützt. Schalten Sie es nur für diesen Versuch
 aus:
 
-1. Öffnen Sie in FlightDeck Link die „Einstellungen“, entfernen Sie das Häkchen bei „Token verlangen“ und klicken Sie auf
+1. Öffnen Sie in FlightDeck Link die Einstellungen (das Zahnrad), entfernen Sie das Häkchen bei „Token verlangen“ und klicken Sie auf
    „Speichern“.
 2. Öffnen Sie in einem Browser die Adresse aus Ihrem Fenster, gefolgt von `/v1/flight`: `http://192.168.1.50:47800/v1/flight`
 
@@ -32,7 +32,7 @@ Setzen Sie danach das Häkchen bei „Token verlangen“ wieder und klicken Sie 
 ## Mit dem Token fragen
 
 Das Token ist eine lange Folge aus Buchstaben und Ziffern, die FlightDeck Link erzeugt. Ihre App sendet es mit jeder Frage mit,
-um zu zeigen, dass sie den Flug lesen darf. Um Ihres zu erhalten, öffnen Sie die „Einstellungen“ und klicken Sie auf „Token
+um zu zeigen, dass sie den Flug lesen darf. Um Ihres zu erhalten, öffnen Sie die Einstellungen (das Zahnrad) und klicken Sie auf „Token
 kopieren“.
 
 Windows hat ein Werkzeug, um Fragen über die Tastatur zu stellen: `curl.exe`. Öffnen Sie PowerShell über das Startmenü und geben

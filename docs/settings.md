@@ -1,6 +1,6 @@
 # Settings
 
-Press "Settings" in the window of FlightDeck Link. Your choices are kept when you press "Save", and apply at once: there is
+Press the gear in the window of FlightDeck Link. Your choices are kept when you press "Save", and apply at once: there is
 nothing to restart. The audio messages have their own tab, [Messages](#messages). Everything else is under "General".
 
 You can leave everything as it is. These are the choices made for you at first:
@@ -14,7 +14,7 @@ You can leave everything as it is. These are the choices made for you at first:
 | Check at startup | on |
 | Also get pre-releases | off |
 | Language | the one of Windows |
-| Accept audio messages during a flight | off |
+| Turn on audio messages | off |
 
 ## Access
 
@@ -46,7 +46,7 @@ When you change the token, the port or this pace, connected apps are cut off and
 open it in a spreadsheet such as Excel, for example to draw the altitude of a flight. There is one file from the moment you
 open the program until you close it.
 
-"Browse" chooses the folder of these files. When you change it, a new file starts there.
+In the window, the folder icon opens the place where these files are. "Browse" chooses another. When you change it, a new file starts there.
 
 If the disk is full or unplugged, the recording stops, but your apps still receive the flight.
 
@@ -65,7 +65,8 @@ What your apps receive does not change with the language.
 
 ## Messages
 
-**Accept during a flight.** Your apps can send a short audio message, heard on this PC during a flight. This needs the token:
+**Turn on audio messages.** Your apps can send a short audio message, heard on this PC. It is heard only during a flight: at any
+other time, and when this is off, messages are refused. This needs the token:
 without it, anyone on your network could be heard in your cockpit. When you turn the token off, the messages are off too.
 
 **Chime.** What is heard just before a message: nothing, one tone, two, or a short melody. The button beside it plays the chime

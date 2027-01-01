@@ -1,6 +1,6 @@
 # Einstellungen
 
-Klicken Sie im Fenster von FlightDeck Link auf „Einstellungen“. Ihre Auswahl wird übernommen, wenn Sie auf „Speichern“ klicken,
+Klicken Sie im Fenster von FlightDeck Link auf das Zahnrad. Ihre Auswahl wird übernommen, wenn Sie auf „Speichern“ klicken,
 und gilt sofort: Sie müssen nichts neu starten. Die Audionachrichten haben einen eigenen Reiter,
 [Nachrichten](#nachrichten). Alles andere steht unter „Allgemein“.
 
@@ -15,7 +15,7 @@ Sie können alles so lassen, wie es ist. Das ist anfangs für Sie eingestellt:
 | Beim Start prüfen | ein |
 | Auch Vorabversionen erhalten | aus |
 | Sprache | die von Windows |
-| Audionachrichten während eines Fluges annehmen | aus |
+| Audionachrichten aktivieren | aus |
 
 ## Zugriff
 
@@ -47,7 +47,7 @@ Wenn Sie das Token, den Port oder diesen Takt ändern, werden verbundene Apps ge
 Sie können sie in einer Tabellenkalkulation wie Excel öffnen, um zum Beispiel die Höhe eines Fluges zu zeichnen. Vom Öffnen bis
 zum Schließen des Programms entsteht eine einzige Datei.
 
-„Durchsuchen“ wählt den Ordner dieser Dateien. Wenn Sie ihn ändern, beginnt dort eine neue Datei.
+Im Fenster öffnet ein Ordnersymbol ihren Speicherort. „Durchsuchen“ wählt einen anderen. Wenn Sie ihn ändern, beginnt dort eine neue Datei.
 
 Ist der Datenträger voll oder getrennt, stoppt die Aufzeichnung, aber Ihre Apps erhalten den Flug weiterhin.
 
@@ -66,8 +66,8 @@ andere Sprache hat. Was Ihre Apps erhalten, ändert sich mit der Sprache nicht.
 
 ## Nachrichten
 
-**Während eines Fluges annehmen.** Ihre Apps können eine kurze Audionachricht senden, die während eines Fluges auf diesem PC zu
-hören ist. Dafür ist das Token nötig: Ohne es könnte jeder in Ihrem Netzwerk in Ihrem Cockpit zu hören sein. Schalten Sie das Token
+**Audionachrichten aktivieren.** Ihre Apps können eine kurze Audionachricht senden, die auf diesem PC zu hören ist, aber nur
+während eines Fluges: Sonst, und wenn diese Wahl aus ist, werden Nachrichten abgelehnt. Dafür ist das Token nötig: Ohne es könnte jeder in Ihrem Netzwerk in Ihrem Cockpit zu hören sein. Schalten Sie das Token
 aus, sind auch die Nachrichten aus.
 
 **Signalton.** Was kurz vor einer Nachricht zu hören ist: nichts, ein Ton, zwei, oder eine kurze Melodie. Die Schaltfläche daneben

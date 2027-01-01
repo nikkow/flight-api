@@ -18,8 +18,8 @@ Needs [FSUIPC7](https://fsuipc.com/fsuipc7/), the free version is enough.
 Take `flightdeck-link-<version>.exe` from the [releases](https://github.com/nikkow/flightdeck-link/releases).
 
 Open it beside the simulator. Its window sums up the flight and shows the
-address of the API; its buttons open the settings and the folder of the recordings, and show
-everything the program reads. The first time, Windows asks whether to let
+address of the API; its icons open the settings and the folder of the recordings, and the
+arrow beside the aircraft shows everything the program reads. The first time, Windows asks whether to let
 it through the firewall: allow private networks only.
 
 When it starts, the program asks GitHub whether a newer version is published, and shows a link to it.
