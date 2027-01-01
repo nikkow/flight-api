@@ -533,7 +533,6 @@ fn toggle_details(window: HWND) {
     // SAFETY: `window` is open.
     unsafe {
         SetWindowPos(window, ptr::null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        // After the new size: Windows may keep the pixels from before it.
         InvalidateRect(GetDlgItem(window, DETAILS_ID), ptr::null(), 0);
     }
 }
