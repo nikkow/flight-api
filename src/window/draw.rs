@@ -20,7 +20,7 @@ use crate::voice::View;
 use crate::words::Words;
 
 pub const WIDTH: i32 = 380;
-pub const HEIGHT: i32 = 288;
+pub const HEIGHT: i32 = 266;
 pub const MARGIN: i32 = 24;
 /// The size with the details, under the rest.
 pub const DETAILED: (i32, i32) = (2 * WIDTH, HEIGHT + LINES as i32 * LINE_HEIGHT + MARGIN);
@@ -28,9 +28,14 @@ const LINE_HEIGHT: i32 = 22;
 const LABEL_WIDTH: i32 = 128;
 /// Everything about the flight is above.
 pub const FLIGHT_HEIGHT: i32 = 160;
-/// The last line: the version, then the address.
-pub const BOTTOM_Y: i32 = 254;
-pub const VERSION_WIDTH: i32 = 162;
+/// The address, over the version. The buttons are at their right.
+pub const ADDRESS_Y: i32 = 216;
+pub const VERSION_Y: i32 = 234;
+pub const ADDRESS_WIDTH: i32 = 264;
+/// The side of a button that is only an icon.
+pub const ICON_SIDE: i32 = 30;
+/// Where the last icon of a line starts, for its drawing to end at the margin.
+pub const ICON_X: i32 = WIDTH - MARGIN - ICON_SIDE + 7;
 
 pub const NIGHT: COLORREF = rgb(0x0C, 0x26, 0x32);
 pub const PANEL: COLORREF = rgb(0x16, 0x3B, 0x49);
@@ -52,7 +57,10 @@ pub const STOP: &str = "\u{e71a}";
 pub const SPEAKER: &str = "\u{e767}";
 pub const HEADSET: &str = "\u{e7f6}";
 pub const DISC: &str = "\u{e91f}";
-const OPEN: &str = "\u{e70d}";
+pub const SETTINGS: &str = "\u{e713}";
+pub const FOLDER: &str = "\u{e8b7}";
+pub const OPEN: &str = "\u{e70d}";
+pub const CLOSE: &str = "\u{e70e}";
 
 /// The colour of the title bar.
 pub static TITLE_BAR: COLORREF = NIGHT;
@@ -119,12 +127,12 @@ pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address:
         let done = summary.done.map_or(0, |done| inner * i32::from(done.min(1_000)) / 1_000);
         fill(dc, area(MARGIN, 120, done, 3), AMBER);
         fill(dc, area(MARGIN + done, 120, inner - done, 3), if summary.done.is_some() { LINE } else { NIGHT });
-        row(dc, text, DIM, area(MARGIN, 136, inner, 20), &summary.aircraft, false);
-        let (x, color, address) = match address {
-            Ok(address) => (VERSION_WIDTH, DIM, address),
-            Err(problem) => (0, AMBER, problem),
+        row(dc, text, DIM, area(MARGIN, 136, inner - ICON_SIDE, 20), &summary.aircraft, false);
+        let (color, address) = match address {
+            Ok(address) => (DIM, address),
+            Err(problem) => (AMBER, problem),
         };
-        row(dc, fonts().small, color, area(MARGIN + x, BOTTOM_Y + 1, inner - x, 17), address, x > 0);
+        row(dc, fonts().small, color, area(MARGIN, ADDRESS_Y, ADDRESS_WIDTH, 17), address, false);
         details(dc, columns);
         program(dc, updates, prereleases);
         EndPaint(window, &paint);
@@ -197,7 +205,7 @@ unsafe fn value(dc: HDC, x: i32, y: i32, label: &str, value: Option<&str>) {
     }
 }
 
-/// Draws a button that looks like a line of text, lit when it leads somewhere.
+/// Draws a button that looks like a small line of text, lit when it leads somewhere.
 pub fn link(item: &DRAWITEMSTRUCT, text: &str) {
     let color = match item.itemState {
         state if state & ODS_DISABLED != 0 => FAINT,
@@ -205,7 +213,13 @@ pub fn link(item: &DRAWITEMSTRUCT, text: &str) {
         _ => AMBER,
     };
     // SAFETY: `item` is the one Windows gave.
-    unsafe { row(item.hDC, fonts().text, color, item.rcItem, text, false) };
+    unsafe { row(item.hDC, fonts().small, color, item.rcItem, text, false) };
+}
+
+/// Draws a button that is only an icon, quiet until it is pressed or chosen with the keyboard.
+pub fn quiet_button(item: &DRAWITEMSTRUCT, font: usize, icon: &str) {
+    fill(item.hDC, item.rcItem, NIGHT);
+    centered(item.hDC, font, if is_lit(item) { IVORY } else { DIM }, item.rcItem, icon);
 }
 
 /// Draws a button: a flat fill, lighter while it is pressed or chosen with the keyboard.

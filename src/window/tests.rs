@@ -247,6 +247,13 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
         see(name);
     }
     clicked_keeps_its_colour(window);
+    for (id, text, _) in BUTTONS {
+        // SAFETY: `window` is open.
+        assert_eq!(tips::tests::name_of(unsafe { GetDlgItem(window, id) }), text(words));
+    }
+    show_folder(window, false);
+    see("no-records");
+    show_folder(window, true);
     // The progress of the flight before leaves nothing behind.
     show(Summary {
         flight_number: String::new(),

@@ -6,6 +6,7 @@ mod preferences;
 mod program;
 #[cfg(test)]
 mod tests;
+mod tips;
 
 use std::cell::{Cell, RefCell};
 use std::fs::File;
@@ -22,7 +23,7 @@ use windows_sys::Win32::Graphics::Gdi::{HDC, InvalidateRect, RDW_ALLCHILDREN, RD
 use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT;
+use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, IDC_ARROW,
@@ -54,11 +55,11 @@ const FOLDER_ID: i32 = 11;
 const DETAILS_ID: i32 = 12;
 const UPDATE_ID: i32 = 13;
 const MESSAGE_ID: i32 = 14;
-/// Each button, its words and its width.
-const BUTTONS: [(i32, Text, i32); 3] = [
-    (SETTINGS_ID, |words| words.settings, 104),
-    (FOLDER_ID, |words| words.records, 120),
-    (DETAILS_ID, |words| words.details, 76),
+/// The buttons that are only an icon: what they are called, and where they are.
+const BUTTONS: [(i32, Text, [i32; 2]); 3] = [
+    (DETAILS_ID, |words| words.details, [draw::ICON_X, 130]),
+    (FOLDER_ID, |words| words.records, [draw::ICON_X - 36, 219]),
+    (SETTINGS_ID, |words| words.settings, [draw::ICON_X, 219]),
 ];
 
 const REFRESH: u32 = WM_APP;
@@ -170,8 +171,10 @@ fn start(window: HWND, board: &Arc<Board>, voice: &Arc<Voice>) -> (Reading, Opti
             let Settings {
                 looks_for_updates,
                 prereleases,
+                records,
                 ..
             } = *program.settings();
+            show_folder(window, records);
             PRERELEASES.store(prereleases, Ordering::Relaxed);
             show_address(window, program.address());
             speak(window, program.settings().spoken());
@@ -202,21 +205,27 @@ fn speak(window: HWND, language: Language) {
     // SAFETY: `window` is open, and each text ends with a zero.
     unsafe {
         for (id, text, _) in BUTTONS {
-            SetWindowTextW(GetDlgItem(window, id), wide(text(words())).as_ptr());
+            let button = GetDlgItem(window, id);
+            SetWindowTextW(button, wide(text(words())).as_ptr());
+            tips::rename(button, text(words()));
         }
         name_message(window);
         RedrawWindow(window, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
 }
 
-// What is wrong takes the place of the version too.
 fn show_address(window: HWND, address: Result<String, String>) {
     // SAFETY: `window` is open.
     unsafe {
-        ShowWindow(GetDlgItem(window, UPDATE_ID), if address.is_ok() { SW_SHOW } else { SW_HIDE });
-        InvalidateRect(window, &draw::area(0, draw::BOTTOM_Y, WIDTH, HEIGHT - draw::BOTTOM_Y), 1);
+        InvalidateRect(window, &draw::area(0, draw::ADDRESS_Y, WIDTH, HEIGHT - draw::ADDRESS_Y), 1);
     }
     ADDRESS.set(address);
+}
+
+// Without records, their folder is of no use.
+fn show_folder(window: HWND, is_recording: bool) {
+    // SAFETY: `window` is open.
+    unsafe { ShowWindow(GetDlgItem(window, FOLDER_ID), if is_recording { SW_SHOW } else { SW_HIDE }) };
 }
 
 // Follows what is heard, or was.
@@ -282,10 +291,12 @@ fn apply(settings: Settings) -> Result<(), String> {
 fn settings_closed(window: HWND) {
     let chosen = PROGRAM.with_borrow(|program| {
         let program = program.as_ref()?;
-        Some((program.address(), program.settings().prereleases, program.settings().spoken()))
+        Some((program.address(), program.settings().clone()))
     });
-    let Some((address, prereleases, language)) = chosen else { return };
+    let Some((address, settings)) = chosen else { return };
+    let (prereleases, language) = (settings.prereleases, settings.spoken());
     show_address(window, address);
+    show_folder(window, settings.records);
     speak(window, language);
     if PRERELEASES.load(Ordering::Relaxed) != prereleases {
         look_for_updates(window, prereleases);
@@ -328,6 +339,11 @@ fn open() -> Option<HWND> {
     // signature Windows expects.
     unsafe {
         SetProcessDPIAware();
+        // The names under the mouse, and the slider of the settings.
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+            dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+            dwICC: ICC_BAR_CLASSES,
+        });
         let instance = GetModuleHandleW(ptr::null());
         let mut definition: WNDCLASSW = std::mem::zeroed();
         definition.lpfnWndProc = Some(handle);
@@ -374,16 +390,14 @@ fn open() -> Option<HWND> {
                 ptr::null(),
             )
         };
-        let style = WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_OWNERDRAW as u32;
-        child("BUTTON", "", style, MESSAGE_ID, draw::area(MARGIN, 168, WIDTH - 2 * MARGIN, 38));
-        let mut x = MARGIN;
-        for (id, text, width) in BUTTONS {
-            let area = draw::area(x, 216, width, 30);
-            child("BUTTON", text(words()), WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32, id, area);
-            x += width + 8;
+        let style = WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32;
+        child("BUTTON", "", style | WS_DISABLED, MESSAGE_ID, draw::area(MARGIN, 168, WIDTH - 2 * MARGIN, 38));
+        for (id, text, [x, y]) in BUTTONS {
+            let button = child("BUTTON", text(words()), style, id, draw::area(x, y, draw::ICON_SIDE, draw::ICON_SIDE));
+            tips::add(button, text(words()));
         }
-        let area = draw::area(MARGIN, draw::BOTTOM_Y, draw::VERSION_WIDTH, 22);
-        child("BUTTON", "", WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_OWNERDRAW as u32, UPDATE_ID, area);
+        let area = draw::area(MARGIN, draw::VERSION_Y, draw::ADDRESS_WIDTH, 17);
+        child("BUTTON", "", style | WS_DISABLED, UPDATE_ID, area);
         show_focus(window, false);
         ShowWindow(window, SW_SHOW);
         Some(window)
@@ -485,15 +499,17 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
 fn draw_button(item: &DRAWITEMSTRUCT) {
     match item.CtlID as i32 {
         UPDATE_ID => match &*updates() {
-            Update::Available(version) => draw::link(item, &(words().newer)(version)),
-            _ => draw::link(item, &format!("{} {VERSION}", words().version)),
+            Update::Available(version) => draw::link(item, &(words().newer)(&format!("v{version}"))),
+            _ => draw::link(item, &format!("v{VERSION}")),
         },
         MESSAGE_ID => draw::message(item, VIEW.get(), words()),
-        other => {
-            if let Some((_, text, _)) = BUTTONS.into_iter().find(|(id, ..)| *id == other) {
-                draw::button(item, text(words()));
-            }
+        SETTINGS_ID => draw::quiet_button(item, draw::fonts().icons, draw::SETTINGS),
+        FOLDER_ID => draw::quiet_button(item, draw::fonts().icons, draw::FOLDER),
+        DETAILS_ID => {
+            let icon = if DETAILS.load(Ordering::Relaxed) { draw::CLOSE } else { draw::OPEN };
+            draw::quiet_button(item, draw::fonts().small_icons, icon);
         }
+        _ => {}
     }
 }
 
@@ -516,6 +532,7 @@ fn toggle_details(window: HWND) {
     let (width, height) = if shown { outer(DETAILED.0, DETAILED.1) } else { outer(WIDTH, HEIGHT) };
     // SAFETY: `window` is open.
     unsafe {
+        InvalidateRect(GetDlgItem(window, DETAILS_ID), ptr::null(), 0);
         SetWindowPos(window, ptr::null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }

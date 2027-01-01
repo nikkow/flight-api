@@ -5,9 +5,8 @@ use std::ptr;
 use windows_sys::Win32::Foundation::{HWND, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{HDC, InvalidateRect};
 use windows_sys::Win32::UI::Controls::{
-    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, DRAWITEMSTRUCT, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX,
-    InitCommonControlsEx, NMCUSTOMDRAW, TBCD_CHANNEL, TBCD_THUMB, TBM_GETTHUMBRECT, TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGE, TBM_SETTHUMBLENGTH, TBS_BOTH,
-    TBS_FIXEDLENGTH, TBS_NOTICKS,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, DRAWITEMSTRUCT, NMCUSTOMDRAW, TBCD_CHANNEL, TBCD_THUMB,
+    TBM_GETTHUMBRECT, TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGE, TBM_SETTHUMBLENGTH, TBS_BOTH, TBS_FIXEDLENGTH, TBS_NOTICKS,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW, UIS_SET, UISF_HIDEFOCUS, WM_UPDATEUISTATE, WM_USER};
@@ -39,16 +38,6 @@ pub const BUTTONS: [(i32, Text, [i32; 4]); 4] = [
 // Windows draws the line above the middle: level with the icon from here.
 pub const VOLUME_AREA: [i32; 4] = [RIGHT + 30, 131, COLUMN - 30, 30];
 pub const VOLUME_STYLE: u32 = TBS_NOTICKS | TBS_BOTH | TBS_FIXEDLENGTH;
-
-/// Makes the slider known to Windows, before it is created.
-pub fn prepare() {
-    let wanted = INITCOMMONCONTROLSEX {
-        dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
-        dwICC: ICC_BAR_CLASSES,
-    };
-    // SAFETY: `wanted` is valid for the call.
-    unsafe { InitCommonControlsEx(&wanted) };
-}
 
 /// Sets the slider just created.
 pub fn set_volume(slider: HWND, volume: u8) {
