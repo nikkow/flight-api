@@ -1,7 +1,7 @@
 # Einstellungen
 
 Klicken Sie im Fenster von FlightDeck Link auf „Einstellungen“. Ihre Auswahl wird übernommen, wenn Sie auf „Speichern“ klicken,
-und gilt sofort: Sie müssen nichts neu starten. Die Sprachnachrichten haben einen eigenen Reiter,
+und gilt sofort: Sie müssen nichts neu starten. Die Audionachrichten haben einen eigenen Reiter,
 [Nachrichten](#nachrichten). Alles andere steht unter „Allgemein“.
 
 Sie können alles so lassen, wie es ist. Das ist anfangs für Sie eingestellt:
@@ -15,7 +15,7 @@ Sie können alles so lassen, wie es ist. Das ist anfangs für Sie eingestellt:
 | Beim Start prüfen | ein |
 | Auch Vorabversionen erhalten | aus |
 | Sprache | die von Windows |
-| Sprachnachrichten während eines Fluges annehmen | aus |
+| Audionachrichten während eines Fluges annehmen | aus |
 
 ## Zugriff
 
@@ -66,8 +66,8 @@ andere Sprache hat. Was Ihre Apps erhalten, ändert sich mit der Sprache nicht.
 
 ## Nachrichten
 
-**Während eines Fluges annehmen.** Ihre Apps können eine kurze Sprachnachricht senden, die während eines Fluges auf diesem PC zu
-hören ist. Dafür ist das Token nötig: Ohne es könnte jeder in Ihrem Netzwerk in Ihrem Cockpit sprechen. Schalten Sie das Token
+**Während eines Fluges annehmen.** Ihre Apps können eine kurze Audionachricht senden, die während eines Fluges auf diesem PC zu
+hören ist. Dafür ist das Token nötig: Ohne es könnte jeder in Ihrem Netzwerk in Ihrem Cockpit zu hören sein. Schalten Sie das Token
 aus, sind auch die Nachrichten aus.
 
 **Signalton.** Was kurz vor einer Nachricht zu hören ist: nichts, ein Ton, zwei, oder eine kurze Melodie. Die Schaltfläche daneben

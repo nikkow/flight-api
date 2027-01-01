@@ -1,7 +1,7 @@
 # Réglages
 
 Cliquez sur « Réglages » dans la fenêtre de FlightDeck Link. Vos choix sont retenus quand vous cliquez sur « Enregistrer », et
-s'appliquent aussitôt : il n'y a rien à relancer. Les messages vocaux ont leur propre onglet, [Messages](#messages). Tout le
+s'appliquent aussitôt : il n'y a rien à relancer. Les messages audio ont leur propre onglet, [Messages](#messages). Tout le
 reste est sous « Général ».
 
 Vous pouvez tout laisser tel quel. Voici les choix faits pour vous au départ :
@@ -15,7 +15,7 @@ Vous pouvez tout laisser tel quel. Voici les choix faits pour vous au départ :
 | Vérifier au démarrage | activé |
 | Recevoir aussi les préversions | désactivé |
 | Langue | celle de Windows |
-| Accepter les messages vocaux pendant un vol | désactivé |
+| Accepter les messages audio pendant un vol | désactivé |
 
 ## Accès
 
@@ -69,8 +69,8 @@ Windows est dans une autre langue. Ce que reçoivent vos applications ne change 
 
 ## Messages
 
-**Accepter pendant un vol.** Vos applications peuvent envoyer un court message vocal, entendu sur ce PC pendant un vol. Le jeton
-est nécessaire : sans lui, n'importe qui sur votre réseau pourrait parler dans votre cockpit. Si vous désactivez le jeton, les
+**Accepter pendant un vol.** Vos applications peuvent envoyer un court message audio, entendu sur ce PC pendant un vol. Le jeton
+est nécessaire : sans lui, n'importe qui sur votre réseau pourrait se faire entendre dans votre cockpit. Si vous désactivez le jeton, les
 messages le sont aussi.
 
 **Bip.** Ce qui s'entend juste avant un message : rien, un son, deux, ou une courte mélodie. Le bouton à côté fait écouter le bip
