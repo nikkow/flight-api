@@ -11,7 +11,7 @@ use windows_sys::Win32::Media::Audio::{
     waveOutMessage, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite,
 };
 
-use super::wav::Sound;
+use super::sound::Sound;
 use super::{Output, Player};
 
 // Asks for the name Windows gives an output whatever its rank, and for the length of that name in bytes.

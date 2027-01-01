@@ -17,7 +17,7 @@ use flightdeck_link::live::Live;
 use flightdeck_link::plan::{Plan, Position, Waypoint};
 use flightdeck_link::reading::Reading;
 use flightdeck_link::voice::chime::Chime;
-use flightdeck_link::voice::wav::Sound;
+use flightdeck_link::voice::sound::Sound;
 use flightdeck_link::voice::{Choices, Output, Player, Voice};
 
 struct Mute;
