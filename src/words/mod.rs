@@ -47,7 +47,14 @@ pub struct Words {
     pub settings: &'static str,
     pub records: &'static str,
     pub details: &'static str,
-    pub open_page: Insert,
+    /// A link to the version named.
+    pub newer: Insert,
+    pub no_message: &'static str,
+    pub message_playing: &'static str,
+    pub hear_again: &'static str,
+    pub messages_off: &'static str,
+    /// The hour and the minute.
+    pub clock: fn(u16, u16) -> String,
     pub off_network: Insert,
     pub api_port_taken: Insert,
     pub api_unreadable: Insert,

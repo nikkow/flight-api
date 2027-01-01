@@ -5,9 +5,9 @@ use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_NOPREFIX, DT_PATH_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED, ETO_OPAQUE, EndPaint,
-    ExtTextOutW, FillRect, GetStockObject, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT,
-    TA_RIGHT, TRANSPARENT,
+    BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_PATH_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED, ETO_OPAQUE,
+    EndPaint, ExtTextOutW, FillRect, GetStockObject, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor,
+    TA_LEFT, TA_RIGHT, TRANSPARENT,
 };
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
@@ -16,6 +16,8 @@ use super::{wide, words};
 use crate::details::{LINES, Line};
 use crate::summary::Summary;
 use crate::update::{Update, VERSION};
+use crate::voice::View;
+use crate::words::Words;
 
 pub const WIDTH: i32 = 380;
 pub const HEIGHT: i32 = 288;
@@ -25,7 +27,10 @@ pub const DETAILED: (i32, i32) = (2 * WIDTH, HEIGHT + LINES as i32 * LINE_HEIGHT
 const LINE_HEIGHT: i32 = 22;
 const LABEL_WIDTH: i32 = 128;
 /// Everything about the flight is above.
-pub const FLIGHT_HEIGHT: i32 = 172;
+pub const FLIGHT_HEIGHT: i32 = 160;
+/// The last line: the version, then the address.
+pub const BOTTOM_Y: i32 = 254;
+pub const VERSION_WIDTH: i32 = 162;
 
 pub const NIGHT: COLORREF = rgb(0x0C, 0x26, 0x32);
 pub const PANEL: COLORREF = rgb(0x16, 0x3B, 0x49);
@@ -42,6 +47,8 @@ const CHECK: &str = "\u{e73e}";
 pub const SHOW: &str = "\u{e7b3}";
 pub const HIDE: &str = "\u{ed1a}";
 pub const RENEW: &str = "\u{e72c}";
+pub const PLAY: &str = "\u{e768}";
+pub const STOP: &str = "\u{e71a}";
 
 /// The colour of the title bar.
 pub static TITLE_BAR: COLORREF = NIGHT;
@@ -92,7 +99,7 @@ pub fn area(x: i32, y: i32, width: i32, height: i32) -> RECT {
 }
 
 /// Answers `WM_PAINT`: Windows keeps to the part that must be drawn again.
-pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address: &str, updates: &Update, prereleases: bool) {
+pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address: &Result<String, String>, updates: &Update, prereleases: bool) {
     // SAFETY: called while Windows asks `window` to paint; `paint` is valid for both calls.
     unsafe {
         let mut paint: PAINTSTRUCT = std::mem::zeroed();
@@ -107,8 +114,11 @@ pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address:
         fill(dc, area(MARGIN, 120, done, 3), AMBER);
         fill(dc, area(MARGIN + done, 120, inner - done, 3), if summary.done.is_some() { LINE } else { NIGHT });
         row(dc, text, DIM, area(MARGIN, 136, inner, 20), &summary.aircraft, false);
-        fill(dc, area(MARGIN, FLIGHT_HEIGHT, inner, 1), LINE);
-        row(dc, text, DIM, area(MARGIN, 184, inner, 20), address, false);
+        let (x, color, address) = match address {
+            Ok(address) => (VERSION_WIDTH, DIM, address),
+            Err(problem) => (0, AMBER, problem),
+        };
+        row(dc, fonts().small, color, area(MARGIN + x, BOTTOM_Y + 3, inner - x, 17), address, x > 0);
         details(dc, columns);
         program(dc, updates, prereleases);
         EndPaint(window, &paint);
@@ -202,6 +212,94 @@ pub fn main_button(item: &DRAWITEMSTRUCT, text: &str) {
     face(item, fonts().text, text, true);
 }
 
+// What is left of a place once it has a thin edge.
+fn within_edge(place: RECT) -> RECT {
+    let edge = scaled(1);
+    RECT {
+        left: place.left + edge,
+        top: place.top + edge,
+        right: place.right - edge,
+        bottom: place.bottom - edge,
+    }
+}
+
+/// What the window says of the messages.
+pub fn told(view: View, words: &Words) -> &'static str {
+    match view {
+        View::Off => words.messages_off,
+        View::Empty => words.no_message,
+        View::Playing { .. } => words.message_playing,
+        View::Last(..) => words.hear_again,
+    }
+}
+
+/// Draws the last message, or that there is none. No place is filled twice: nothing flickers while it plays.
+pub fn message(item: &DRAWITEMSTRUCT, view: View, words: &Words) {
+    let dc = item.hDC;
+    let RECT { left, top, right, bottom } = item.rcItem;
+    let side = RECT {
+        right: left + (bottom - top),
+        ..item.rcItem
+    };
+    let text = told(view, words);
+    let (icon, since, part) = match view {
+        View::Off | View::Empty => {
+            fill(dc, item.rcItem, LINE);
+            let inside = within_edge(item.rcItem);
+            fill(dc, inside, NIGHT);
+            centered(dc, fonts().icons, LINE, side, PLAY);
+            let place = RECT {
+                left: side.right + scaled(14),
+                ..inside
+            };
+            return write_over(dc, fonts().text, FAINT, place, text, DT_LEFT);
+        }
+        View::Playing { since, length } => {
+            let elapsed = since.elapsed().min(length);
+            let part = elapsed.as_secs_f32() / length.as_secs_f32().max(0.1);
+            (STOP, format!("{}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60), part)
+        }
+        View::Last(hour, minute) => (PLAY, (words.clock)(hour, minute), 0.0),
+    };
+    let is_lit = item.itemState & (ODS_SELECTED | ODS_FOCUS) != 0;
+    fill(dc, side, if is_lit { IVORY } else { AMBER });
+    centered(dc, fonts().icons, NIGHT, side, icon);
+    let (text_top, text_bottom) = (top + scaled(9), bottom - scaled(9));
+    let (start, middle) = (side.right + scaled(14), right - scaled(64));
+    let line = bottom - scaled(3);
+    let done = side.right + ((right - side.right) as f32 * part) as i32;
+    for (left, top, right, bottom) in [
+        (side.right, top, right, text_top),
+        (side.right, text_top, start, text_bottom),
+        (right - scaled(12), text_top, right, text_bottom),
+        (side.right, text_bottom, right, line),
+        (done, line, right, bottom),
+    ] {
+        fill(dc, RECT { left, top, right, bottom }, EMBER);
+    }
+    fill(
+        dc,
+        RECT {
+            left: side.right,
+            top: line,
+            right: done,
+            bottom,
+        },
+        AMBER,
+    );
+    let place = |left, right| RECT {
+        left,
+        top: text_top,
+        right,
+        bottom: text_bottom,
+    };
+    // SAFETY: `item` is the one Windows gave.
+    unsafe {
+        row_on(dc, EMBER, fonts().text, IVORY, place(start, middle), text, false);
+        row_on(dc, EMBER, fonts().text, DIM, place(middle, right - scaled(12)), &since, true);
+    }
+}
+
 /// Draws one of several choices, lit when it is the one made.
 pub fn choice(item: &DRAWITEMSTRUCT, text: &str, is_made: bool) {
     face(item, fonts().text, text, is_made);
@@ -250,8 +348,9 @@ pub fn check(item: &DRAWITEMSTRUCT, is_on: bool, text: &str) {
         left: left + scaled(26),
         ..item.rcItem
     };
+    let color = if item.itemState & ODS_DISABLED != 0 { FAINT } else { IVORY };
     // SAFETY: `item` is the one Windows gave.
-    unsafe { row(item.hDC, fonts().text, IVORY, area, text, false) };
+    unsafe { row(item.hDC, fonts().text, color, area, text, false) };
 }
 
 /// Draws lines of advice beside an amber edge, the first one brighter.
@@ -288,7 +387,7 @@ fn write_over(dc: HDC, font: usize, color: COLORREF, mut area: RECT, text: &str,
         SetTextAlign(dc, TA_LEFT);
         SetTextColor(dc, color);
         #[cfg(test)]
-        if how & DT_PATH_ELLIPSIS == 0 {
+        if how & (DT_PATH_ELLIPSIS) == 0 {
             super::tests::measure(dc, &text[..text.len() - 1], area.right - area.left);
         }
         DrawTextW(dc, text.as_ptr(), -1, &mut area, how | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
