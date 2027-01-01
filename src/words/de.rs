@@ -94,7 +94,7 @@ pub static GERMAN: Words = Words {
     save: "Speichern",
     general: "Allgemein",
     messages: "Nachrichten",
-    voice_messages: "Sprachnachrichten",
+    audio_messages: "Audionachrichten",
     take_messages: "Während eines Fluges annehmen",
     needs_token: "Erfordert das Token, einzuschalten unter „Allgemein“.",
     chime: "Signalton",

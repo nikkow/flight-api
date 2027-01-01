@@ -148,7 +148,7 @@ pub unsafe fn paint(dc: HDC, new: &Settings) {
     let words = words();
     // SAFETY: as asked of the caller.
     unsafe {
-        heading(dc, MARGIN, 18, words.voice_messages);
+        heading(dc, MARGIN, 18, words.audio_messages);
         if !new.asks_token {
             draw::row(dc, fonts().small, DIM, draw::area(MARGIN + 26, 68, COLUMN - 26, 17), words.needs_token, false);
         }

@@ -91,7 +91,7 @@ pub static ENGLISH: Words = Words {
     save: "Save",
     general: "General",
     messages: "Messages",
-    voice_messages: "Voice messages",
+    audio_messages: "Audio messages",
     take_messages: "Accept during a flight",
     needs_token: "Needs the token, to turn on in \"General\".",
     chime: "Chime",

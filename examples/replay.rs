@@ -1,6 +1,6 @@
 //! Serves a recorded flight as if it were flown now, to write a client without the simulator.
 //!
-//! Voice messages are taken, and last as long as they would, but are not heard.
+//! Audio messages are taken, and last as long as they would, but are not heard.
 //!
 //! `cargo run --example replay -- vol.csv [speed] [port]`, with the token in `FLIGHTDECK_TOKEN`.
 
