@@ -10,7 +10,7 @@ Es gibt vier Adressen, jeweils angehängt an die Adresse aus dem Fenster:
 | `/v1/flight` | den Flug in diesem Moment: Position, Phase, Flugzeug, Flughäfen, verbleibende Zeit |
 | `/v1/flight/track` | die geflogene Strecke und den Rest des Flugplans, um sie auf einer Karte zu zeichnen |
 | `/v1/events` | dieselben beiden, gesendet, sobald sie sich ändern |
-| `/v1/messages` | spielt eine Sprachnachricht im Cockpit ab |
+| `/v1/messages` | spielt eine Audionachricht im Cockpit ab |
 
 Um den Flug ab und zu anzuzeigen, fragen Sie `/v1/flight` ab. Um ihn live zu verfolgen, verwenden Sie `/v1/events`.
 
@@ -172,7 +172,7 @@ Es gibt fünf Ereignisse:
 | `track` | dasselbe wie `/v1/flight/track` | die ganze angezeigte Strecke ersetzen |
 | `point` | einen neuen Punkt der Strecke | am Ende von `track` anfügen |
 | `messages` | dasselbe wie `/v1/messages` | zeigen, ob eine Nachricht gesendet werden kann |
-| `message` | wie eine [Sprachnachricht](#sprachnachrichten) geendet hat | es der Person sagen, die sie gesendet hat |
+| `message` | wie eine [Audionachricht](#audionachrichten) geendet hat | es der Person sagen, die sie gesendet hat |
 
 Beim Verbinden erhalten Sie den gesamten Stand. Im Flug kommen Neuigkeiten dann jede Sekunde, oder im Takt aus den Einstellungen.
 Sonst kommt `flight` mindestens alle 5 Sekunden, auch wenn sich nichts ändert, um zu zeigen, dass die Verbindung lebt.
@@ -187,9 +187,9 @@ Drei Regeln machen eine App zuverlässig:
 
 Auch eine Änderung des Tokens, des Ports oder des Takts in den Einstellungen schließt die Verbindung.
 
-## Sprachnachrichten
+## Audionachrichten
 
-Ihre App kann im Cockpit sprechen: Sie sendet eine kurze Aufnahme, und FlightDeck Link spielt sie nach einem Signalton auf dem
+Ihre App kann im Cockpit zu hören sein: Sie sendet eine kurze Aufnahme, und FlightDeck Link spielt sie nach einem Signalton auf dem
 PC ab. Anfangs ist das aus: Schalten Sie es in den [Einstellungen](settings.md#nachrichten) ein, wo Sie auch Signalton,
 Audioausgabe und Lautstärke wählen.
 
@@ -243,7 +243,7 @@ Wenn etwas nicht stimmt, hat die Antwort einen Status ab 400 und nennt den Grund
 | 400 | `bad_request` | die Anfrage ist nicht so geschrieben, wie HTTP es verlangt, oder die Nachricht ist unvollständig |
 | 401 | `bad_token` | das Token fehlt oder ist falsch: Kopieren Sie es noch einmal aus den Einstellungen |
 | 403 | `bad_host` | ohne Token muss die API über ihre IP-Adresse oder einen lokalen Namen aufgerufen werden: siehe [Zugriff](#zugriff) |
-| 403 | `messages_off` | Sprachnachrichten sind in den Einstellungen ausgeschaltet |
+| 403 | `messages_off` | Audionachrichten sind in den Einstellungen ausgeschaltet |
 | 404 | `no_flight` | außerhalb eines Fluges gibt es keine Strecke |
 | 404 | `not_found` | diese Adresse gibt es nicht: Prüfen Sie die Schreibweise |
 | 405 | `bad_method` | diese Adresse beantwortet nur GET-Anfragen, und POST bei `/v1/messages` |
@@ -252,7 +252,7 @@ Wenn etwas nicht stimmt, hat die Antwort einen Status ab 400 und nennt den Grund
 | 409 | `busy` | eine Nachricht wird schon abgespielt |
 | 411 | `no_length` | der Header `Content-Length` fehlt |
 | 413 | `message_too_long` | die Nachricht ist länger als 30 Sekunden oder größer als 3 MB |
-| 415 | `bad_audio` | die Nachricht ist keine WAV-Datei der [erwarteten Art](#sprachnachrichten) |
+| 415 | `bad_audio` | die Nachricht ist keine WAV-Datei der [erwarteten Art](#audionachrichten) |
 | 431 | `too_long` | die Header der Anfrage sind zu lang |
 | 503 | `no_output` | die für Nachrichten gewählte Ausgabe ist nicht angeschlossen |
 | 503 | `too_many_clients` | 8 Verbindungen sind schon offen: Schließen Sie eine |
@@ -278,5 +278,5 @@ In PowerShell, unter Windows:
 $env:FLIGHTDECK_TOKEN="test"; cargo run --example replay -- vol-20261231-110312.csv 10
 ```
 
-Das Token ist dann `test`, und `10` spielt den Flug zehnmal schneller ab. Sprachnachrichten werden dort angenommen, aber nicht
+Das Token ist dann `test`, und `10` spielt den Flug zehnmal schneller ab. Audionachrichten werden dort angenommen, aber nicht
 abgespielt.

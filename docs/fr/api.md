@@ -10,7 +10,7 @@ Il existe quatre adresses, à ajouter à celle affichée dans la fenêtre :
 | `/v1/flight` | le vol à cet instant : position, phase, avion, aéroports, temps restant |
 | `/v1/flight/track` | le trajet parcouru et le reste du plan de vol, pour les dessiner sur une carte |
 | `/v1/events` | les deux mêmes, envoyés à mesure qu'ils changent |
-| `/v1/messages` | fait entendre un message vocal dans le cockpit |
+| `/v1/messages` | fait entendre un message audio dans le cockpit |
 
 Pour afficher le vol de temps en temps, demandez `/v1/flight`. Pour le suivre en direct, utilisez `/v1/events`.
 
@@ -172,7 +172,7 @@ Il existe cinq événements :
 | `track` | la même chose que `/v1/flight/track` | remplacer tout le trajet affiché |
 | `point` | un nouveau point du trajet | l'ajouter à la fin de `track` |
 | `messages` | la même chose que `/v1/messages` | montrer si un message peut être envoyé |
-| `message` | comment un [message vocal](#messages-vocaux) s'est terminé | le dire à la personne qui l'a envoyé |
+| `message` | comment un [message audio](#messages-audio) s'est terminé | le dire à la personne qui l'a envoyé |
 
 Vous recevez l'état complet à la connexion. En vol, les nouvelles arrivent ensuite toutes les secondes, ou au rythme choisi dans
 les réglages. Le reste du temps, `flight` arrive au moins toutes les 5 secondes, même si rien ne change, pour montrer que la
@@ -187,9 +187,9 @@ Trois règles rendent une application fiable :
 
 Changer le jeton, le port ou le rythme dans les réglages ferme aussi la connexion.
 
-## Messages vocaux
+## Messages audio
 
-Votre application peut parler dans le cockpit : elle envoie un court enregistrement, et FlightDeck Link le fait entendre sur le
+Votre application peut se faire entendre dans le cockpit : elle envoie un court enregistrement, et FlightDeck Link le fait entendre sur le
 PC après un bip. C'est désactivé au départ : activez-le dans les [réglages](settings.md#messages), où se choisissent aussi le
 bip, la sortie audio et le volume.
 
@@ -243,7 +243,7 @@ Quand quelque chose ne va pas, la réponse porte un code de 400 ou plus, et dit 
 | 400 | `bad_request` | la requête n'est pas écrite comme le veut HTTP, ou le message est incomplet |
 | 401 | `bad_token` | le jeton manque ou est faux : copiez-le de nouveau depuis les réglages |
 | 403 | `bad_host` | sans jeton, l'API doit être appelée par son adresse IP ou un nom local : voir [Accès](#accès) |
-| 403 | `messages_off` | les messages vocaux sont désactivés dans les réglages |
+| 403 | `messages_off` | les messages audio sont désactivés dans les réglages |
 | 404 | `no_flight` | il n'y a pas de trajet à donner hors d'un vol |
 | 404 | `not_found` | cette adresse n'existe pas : vérifiez son orthographe |
 | 405 | `bad_method` | cette adresse ne répond qu'aux requêtes GET, et POST pour `/v1/messages` |
@@ -252,7 +252,7 @@ Quand quelque chose ne va pas, la réponse porte un code de 400 ou plus, et dit 
 | 409 | `busy` | un message est déjà en cours |
 | 411 | `no_length` | l'en-tête `Content-Length` manque |
 | 413 | `message_too_long` | le message dépasse 30 secondes ou 3 Mo |
-| 415 | `bad_audio` | le message n'est pas un fichier WAV du [type attendu](#messages-vocaux) |
+| 415 | `bad_audio` | le message n'est pas un fichier WAV du [type attendu](#messages-audio) |
 | 431 | `too_long` | les en-têtes de la requête sont trop longs |
 | 503 | `no_output` | la sortie choisie pour les messages est débranchée |
 | 503 | `too_many_clients` | 8 connexions sont déjà ouvertes : fermez-en une |
@@ -279,4 +279,4 @@ Dans PowerShell, sous Windows :
 $env:FLIGHTDECK_TOKEN="test"; cargo run --example replay -- vol-20261231-110312.csv 10
 ```
 
-Le jeton est alors `test`, et `10` rejoue le vol dix fois plus vite. Les messages vocaux y sont acceptés, mais pas entendus.
+Le jeton est alors `test`, et `10` rejoue le vol dix fois plus vite. Les messages audio y sont acceptés, mais pas entendus.

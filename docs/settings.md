@@ -1,7 +1,7 @@
 # Settings
 
 Press "Settings" in the window of FlightDeck Link. Your choices are kept when you press "Save", and apply at once: there is
-nothing to restart. The voice messages have their own tab, [Messages](#messages). Everything else is under "General".
+nothing to restart. The audio messages have their own tab, [Messages](#messages). Everything else is under "General".
 
 You can leave everything as it is. These are the choices made for you at first:
 
@@ -14,7 +14,7 @@ You can leave everything as it is. These are the choices made for you at first:
 | Check at startup | on |
 | Also get pre-releases | off |
 | Language | the one of Windows |
-| Accept voice messages during a flight | off |
+| Accept audio messages during a flight | off |
 
 ## Access
 
@@ -65,8 +65,8 @@ What your apps receive does not change with the language.
 
 ## Messages
 
-**Accept during a flight.** Your apps can send a short voice message, heard on this PC during a flight. This needs the token:
-without it, anyone on your network could speak in your cockpit. When you turn the token off, the messages are off too.
+**Accept during a flight.** Your apps can send a short audio message, heard on this PC during a flight. This needs the token:
+without it, anyone on your network could be heard in your cockpit. When you turn the token off, the messages are off too.
 
 **Chime.** What is heard just before a message: nothing, one tone, two, or a short melody. The button beside it plays the chime
 through the output and at the volume chosen below.

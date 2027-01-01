@@ -10,7 +10,7 @@ There are four addresses, all after the one shown in the window:
 | `/v1/flight` | the flight now: position, phase, aircraft, airports, time left |
 | `/v1/flight/track` | the path flown, and the rest of the flight plan, to draw them on a map |
 | `/v1/events` | the same two, sent to you as they change |
-| `/v1/messages` | plays a voice message in the cockpit |
+| `/v1/messages` | plays an audio message in the cockpit |
 
 To show the flight from time to time, ask for `/v1/flight`. To follow it live, use `/v1/events`.
 
@@ -171,7 +171,7 @@ There are five events:
 | `track` | the same as `/v1/flight/track` | replace the whole path you show |
 | `point` | one new point of the path | add it at the end of `track` |
 | `messages` | the same as `/v1/messages` | show whether a message can be sent |
-| `message` | how a [voice message](#voice-messages) ended | tell the person who sent it |
+| `message` | how an [audio message](#audio-messages) ended | tell the person who sent it |
 
 You receive the whole state when you connect. In flight, news then comes every second, or at the pace chosen in the settings.
 At other times, `flight` comes at least every 5 seconds, even when nothing changes, to show that the connection is alive.
@@ -184,9 +184,9 @@ Three rules make a reliable app:
 
 A change of the token, the port or the pace in the settings also closes the connection.
 
-## Voice messages
+## Audio messages
 
-Your app can speak in the cockpit: it sends a short recording, and FlightDeck Link plays it on the PC after a chime. This is
+Your app can be heard in the cockpit: it sends a short recording, and FlightDeck Link plays it on the PC after a chime. This is
 off at first: turn it on in the [settings](settings.md#messages), where the chime, the output and the volume are chosen too.
 
 ```
@@ -237,7 +237,7 @@ When something is wrong, the answer has a status of 400 or more, and says why: `
 | 400 | `bad_request` | the request is not written as HTTP asks, or the message is cut short |
 | 401 | `bad_token` | the token is missing or wrong: copy it again from the settings |
 | 403 | `bad_host` | without a token, the API must be called by its IP address or a local name: see [Access](#access) |
-| 403 | `messages_off` | voice messages are off in the settings |
+| 403 | `messages_off` | audio messages are off in the settings |
 | 404 | `no_flight` | there is no path to give outside a flight |
 | 404 | `not_found` | this address does not exist: check its spelling |
 | 405 | `bad_method` | this address only answers GET requests, and POST for `/v1/messages` |
@@ -246,7 +246,7 @@ When something is wrong, the answer has a status of 400 or more, and says why: `
 | 409 | `busy` | a message is already being played |
 | 411 | `no_length` | the `Content-Length` header is missing |
 | 413 | `message_too_long` | the message is over 30 seconds or 3 MB |
-| 415 | `bad_audio` | the message is not a WAV file of the [kind expected](#voice-messages) |
+| 415 | `bad_audio` | the message is not a WAV file of the [kind expected](#audio-messages) |
 | 431 | `too_long` | the headers of the request are too long |
 | 503 | `no_output` | the output chosen for the messages is unplugged |
 | 503 | `too_many_clients` | 8 connections are already open: close one |
@@ -272,4 +272,4 @@ In PowerShell, on Windows:
 $env:FLIGHTDECK_TOKEN="test"; cargo run --example replay -- vol-20261231-110312.csv 10
 ```
 
-The token is then `test`, and `10` replays the flight ten times faster. Voice messages are accepted there, but not heard.
+The token is then `test`, and `10` replays the flight ten times faster. Audio messages are accepted there, but not heard.

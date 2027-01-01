@@ -7,7 +7,7 @@
 
 A small Windows program that runs beside Microsoft Flight Simulator 2020 and tells about the
 current flight over HTTP on the local network: position, phase, path, time left. For a wall
-display, a script or a home automation system. It can also play their voice messages in the cockpit.
+display, a script or a home automation system. It can also play their audio messages in the cockpit.
 
 Early work, not yet proven over a whole flight.
 
@@ -27,7 +27,7 @@ It installs nothing by itself. The settings also offer the pre-releases, or turn
 
 ## Settings
 
-The token, the port, the recordings, the updates, the language and the voice messages are chosen in the window:
+The token, the port, the recordings, the updates, the language and the audio messages are chosen in the window:
 [docs/settings.md](docs/settings.md) describes them.
 
 ## Your app
