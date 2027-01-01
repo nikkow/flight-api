@@ -1,4 +1,4 @@
-//! Reads the head of an HTTP request, from anyone on the network.
+//! Reads an HTTP request, from anyone on the network.
 
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, TcpStream};
@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 const MAX_HEAD: usize = 8 * 1024;
 const MAX_HEADERS: usize = 64;
 const TIME_TO_ASK: Duration = Duration::from_secs(5);
+const TIME_TO_SEND: Duration = Duration::from_secs(10);
 
 /// What is asked, and the token shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,19 @@ pub struct Request {
     pub token: Option<String>,
     /// The name or address the client called, without the port.
     pub host: String,
+    /// The bytes announced after the head, when they are.
+    pub length: Option<usize>,
+    /// Whether the client waits for a word before it sends them.
+    pub waits: bool,
+    /// Those that came with the head.
+    start: Vec<u8>,
+}
+
+/// Why what follows the head is not there.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Missing {
+    Cut,
+    TooSlow,
 }
 
 /// Why there is no request to answer.
@@ -38,16 +52,8 @@ impl Request {
         let mut head = Vec::with_capacity(1024);
         let mut buffer = [0; 1024];
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
-                return Err(Refusal::Silent);
-            }
-            match stream.read(&mut buffer) {
-                Ok(0) => return Err(Refusal::Silent),
-                Ok(count) => head.extend_from_slice(&buffer[..count]),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => return Err(Refusal::Silent),
-            }
+            let count = read_before(stream, &mut buffer, deadline).map_err(|_| Refusal::Silent)?;
+            head.extend_from_slice(&buffer[..count]);
             if let Some(request) = Self::parse(&head)? {
                 return Ok(request);
             }
@@ -57,6 +63,21 @@ impl Request {
         }
     }
 
+    /// Reads the `length` bytes that follow the head, within 10 seconds in all.
+    ///
+    /// # Errors
+    /// When they do not all come.
+    pub fn body(self, stream: &mut TcpStream, length: usize) -> Result<Vec<u8>, Missing> {
+        let deadline = Instant::now() + TIME_TO_SEND;
+        let mut body = self.start;
+        let mut came = body.len().min(length);
+        body.resize(length, 0);
+        while came < length {
+            came += read_before(stream, &mut body[came..], deadline)?;
+        }
+        Ok(body)
+    }
+
     /// The request in `head`, or `None` when its end is still to come.
     ///
     /// # Errors
@@ -64,33 +85,31 @@ impl Request {
     pub fn parse(head: &[u8]) -> Result<Option<Self>, Refusal> {
         let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
         let mut parsed = httparse::Request::new(&mut headers);
-        match parsed.parse(head) {
-            Ok(httparse::Status::Complete(_)) => {}
+        let end = match parsed.parse(head) {
+            Ok(httparse::Status::Complete(end)) => end,
             Ok(httparse::Status::Partial) => return Ok(None),
             Err(httparse::Error::TooManyHeaders) => return Err(Refusal::TooLong),
             Err(_) => return Err(Refusal::Malformed),
-        }
-        let token = parsed
-            .headers
-            .iter()
-            .find(|header| header.name.eq_ignore_ascii_case("authorization"))
-            .and_then(|header| std::str::from_utf8(header.value).ok())
+        };
+        let header = |name: &str| {
+            let found = parsed.headers.iter().find(|header| header.name.eq_ignore_ascii_case(name))?;
+            std::str::from_utf8(found.value).ok()
+        };
+        let token = header("authorization")
             .and_then(|value| value.split_once(' '))
             .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
             .map(|(_, token)| token.trim().to_owned());
-        let host = parsed
-            .headers
-            .iter()
-            .find(|header| header.name.eq_ignore_ascii_case("host"))
-            .and_then(|header| std::str::from_utf8(header.value).ok())
-            .map(|host| without_port(host.trim()).to_owned())
-            .unwrap_or_default();
+        let host = header("host").map(|host| without_port(host.trim()).to_owned()).unwrap_or_default();
+        let length = header("content-length").map(|length| length.trim().parse().map_err(|_| Refusal::Malformed));
         let path = parsed.path.unwrap_or_default();
         Ok(Some(Self {
             method: parsed.method.unwrap_or_default().to_owned(),
             path: path.split('?').next().unwrap_or_default().to_owned(),
             token,
             host,
+            length: length.transpose()?,
+            waits: header("expect").is_some_and(|expected| expected.trim().eq_ignore_ascii_case("100-continue")),
+            start: head[end..].to_vec(),
         }))
     }
 
@@ -101,6 +120,25 @@ impl Request {
         const LOCAL: [&str; 5] = [".local", ".lan", ".home", ".internal", ".home.arpa"];
         let host = self.host.to_ascii_lowercase();
         !host.contains('.') || host.parse::<Ipv4Addr>().is_ok() || LOCAL.iter().any(|end| host.ends_with(end))
+    }
+}
+
+// Reads what has come, once there is something: never nothing.
+fn read_before(stream: &mut TcpStream, buffer: &mut [u8], deadline: Instant) -> Result<usize, Missing> {
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            return Err(Missing::TooSlow);
+        }
+        match stream.read(buffer) {
+            Ok(0) => return Err(Missing::Cut),
+            Ok(count) => return Ok(count),
+            Err(error) => match error.kind() {
+                io::ErrorKind::Interrupted => {}
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => return Err(Missing::TooSlow),
+                _ => return Err(Missing::Cut),
+            },
+        }
     }
 }
 
@@ -121,6 +159,17 @@ mod tests {
             .unwrap();
         assert_eq!((request.method.as_str(), request.path.as_str()), ("GET", "/v1/flight"));
         assert_eq!(request.token.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn knows_what_follows_the_head() {
+        let request = Request::parse(b"POST / HTTP/1.1\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\nabc")
+            .unwrap()
+            .unwrap();
+        assert_eq!((request.length, request.waits, request.start.as_slice()), (Some(5), true, b"abc".as_slice()));
+        assert_eq!(Request::parse(b"POST / HTTP/1.1\r\n\r\n").unwrap().unwrap().length, None);
+        let absurd = b"POST / HTTP/1.1\r\nContent-Length: -5\r\n\r\n";
+        assert_eq!(Request::parse(absurd), Err(Refusal::Malformed));
     }
 
     #[test]

@@ -1,18 +1,42 @@
 //! Serves a recorded flight as if it were flown now, to write a client without the simulator.
 //!
+//! Voice messages are taken, and last as long as they would, but are not heard.
+//!
 //! `cargo run --example replay -- vol.csv [speed] [port]`, with the token in `FLIGHTDECK_TOKEN`.
 
 use std::collections::HashMap;
 use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use std::{env, fs, process, thread};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{env, fs, io, process, thread};
 
 use flightdeck_link::api::board::Board;
 use flightdeck_link::api::server::{Access, PORT, Server};
 use flightdeck_link::live::Live;
 use flightdeck_link::plan::{Plan, Position, Waypoint};
 use flightdeck_link::reading::Reading;
+use flightdeck_link::voice::chime::Chime;
+use flightdeck_link::voice::wav::Sound;
+use flightdeck_link::voice::{Choices, Output, Player, Voice};
+
+struct Mute;
+
+impl Player for Mute {
+    fn has(&self, _: Option<&Output>) -> bool {
+        true
+    }
+
+    fn play(&self, sound: &Sound, _: Option<&Output>, stop: &AtomicBool, started: &mut dyn FnMut()) -> io::Result<()> {
+        println!("Message of {:.1} s, chime included", sound.length().as_secs_f32());
+        started();
+        let end = Instant::now() + sound.length();
+        while Instant::now() < end && !stop.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
+}
 
 fn main() {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -31,7 +55,14 @@ fn main() {
         token: Some(token),
         every: Duration::from_secs(1),
     };
-    let _server = Server::start(listener, &board, access).expect("an address");
+    let voice = Voice::new(Arc::clone(&board), Box::new(Mute), Box::new(|| {}));
+    voice.follow(Choices {
+        is_on: true,
+        chime: Chime::Double,
+        output: None,
+        volume: 100,
+    });
+    let _server = Server::start(listener, &board, &voice, access).expect("an address");
 
     let mut lines = text.lines();
     let columns = split(lines.next().expect("the names of the columns"));
@@ -49,6 +80,7 @@ fn main() {
         let before = live.flight().map(|flight| flight.phase);
         let change = live.observe(now, reading.as_ref(), plan.as_ref());
         board.publish(&live, change);
+        voice.refresh();
         let phase = live.flight().map(|flight| flight.phase);
         if phase != before {
             println!("+{:>5} s  {}", now - start, phase.map_or("no flight", |phase| phase.name()));
