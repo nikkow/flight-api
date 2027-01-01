@@ -224,6 +224,7 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
         }));
         arrange(window);
         EnableWindow(owner, 0);
+        super::show_focus(window, false);
         ShowWindow(window, SW_SHOW);
         Some(window)
     }

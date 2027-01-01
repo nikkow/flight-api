@@ -11,6 +11,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     GetTextExtentPoint32W, ReleaseDC, SelectObject, UpdateWindow,
 };
 use windows_sys::Win32::Storage::Xps::PrintWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, GetWindowRect, PM_REMOVE, PeekMessageW};
 
 use super::*;
@@ -245,6 +246,7 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
         show_message(window, view);
         see(name);
     }
+    clicked_keeps_its_colour(window);
     // The progress of the flight before leaves nothing behind.
     show(Summary {
         flight_number: String::new(),
@@ -273,6 +275,28 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
     screen().columns = Default::default();
     assert_eq!(see("update").0, small.0);
     preferences::tests::walk_through(window, camera);
+}
+
+// The button of the message stays amber once clicked, and only stands out for the keyboard.
+fn clicked_keeps_its_colour(window: HWND) {
+    let amber = || {
+        refresh_all(window);
+        let (_, _, pixels) = picture(window);
+        pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[..3] == [0x41, 0xA5, 0xF2]).count()
+    };
+    show_message(window, View::Last(14, 32));
+    let before = amber();
+    // SAFETY: `window` is open.
+    unsafe { SetFocus(GetDlgItem(window, MESSAGE_ID)) };
+    assert_eq!(amber(), before);
+    show_focus(window, true);
+    // SAFETY: as above.
+    unsafe { InvalidateRect(GetDlgItem(window, MESSAGE_ID), ptr::null(), 0) };
+    assert!(amber() < before);
+    show_focus(window, false);
+    // SAFETY: no precondition.
+    unsafe { SetFocus(ptr::null_mut()) };
+    show_message(window, View::Off);
 }
 
 fn refresh_all(window: HWND) {
