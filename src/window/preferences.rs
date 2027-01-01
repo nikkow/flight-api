@@ -171,7 +171,6 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
         for (id, text, place) in TABS.into_iter().chain(messages::BUTTONS) {
             button(id, text(words()), place);
         }
-        messages::prepare();
         let [x, y, width, height] = messages::VOLUME_AREA;
         let slider = CreateWindowExW(
             0,
