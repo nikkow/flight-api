@@ -58,7 +58,7 @@ pub const SPEAKER: &str = "\u{e767}";
 pub const HEADSET: &str = "\u{e7f6}";
 pub const DISC: &str = "\u{e91f}";
 pub const SETTINGS: &str = "\u{e713}";
-pub const FOLDER: &str = "\u{e8b7}";
+pub const FOLDER: &str = "\u{f12b}";
 pub const OPEN: &str = "\u{e70d}";
 pub const CLOSE: &str = "\u{e70e}";
 

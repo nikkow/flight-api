@@ -532,8 +532,9 @@ fn toggle_details(window: HWND) {
     let (width, height) = if shown { outer(DETAILED.0, DETAILED.1) } else { outer(WIDTH, HEIGHT) };
     // SAFETY: `window` is open.
     unsafe {
-        InvalidateRect(GetDlgItem(window, DETAILS_ID), ptr::null(), 0);
         SetWindowPos(window, ptr::null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // After the new size: Windows may keep the pixels from before it.
+        InvalidateRect(GetDlgItem(window, DETAILS_ID), ptr::null(), 0);
     }
 }
 
