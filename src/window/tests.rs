@@ -280,7 +280,11 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
     assert!(large.0 > small.0 && large.1 > small.1);
     toggle_details(window);
     screen().columns = Default::default();
-    assert_eq!(see("update").0, small.0);
+    let closed = see("update");
+    assert_eq!(closed.0, small.0);
+    // Under the title bar, the flight and its arrow are as before the details.
+    let above = (small.0 * draw::scaled(draw::FLIGHT_HEIGHT + 30) * 4) as usize;
+    assert!(closed.2[..above] == small.2[..above]);
     preferences::tests::walk_through(window, camera);
 }
 
