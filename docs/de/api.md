@@ -3,17 +3,18 @@
 Dies ist die vollständige Liste dessen, was Ihre App fragen kann und was sie erhält. Wenn Sie noch nie eine API verwendet haben,
 beginnen Sie mit den [ersten Schritten](start.md).
 
-Es gibt drei Adressen, jeweils angehängt an die Adresse aus dem Fenster:
+Es gibt vier Adressen, jeweils angehängt an die Adresse aus dem Fenster:
 
 | Adresse | Was sie liefert |
 |---|---|
 | `/v1/flight` | den Flug in diesem Moment: Position, Phase, Flugzeug, Flughäfen, verbleibende Zeit |
 | `/v1/flight/track` | die geflogene Strecke und den Rest des Flugplans, um sie auf einer Karte zu zeichnen |
 | `/v1/events` | dieselben beiden, gesendet, sobald sie sich ändern |
+| `/v1/messages` | spielt eine Sprachnachricht im Cockpit ab |
 
 Um den Flug ab und zu anzuzeigen, fragen Sie `/v1/flight` ab. Um ihn live zu verfolgen, verwenden Sie `/v1/events`.
 
-FlightDeck Link liest nur: Nichts hier kann auf den Simulator einwirken.
+Nichts hier kann auf den Simulator einwirken: Der Flug wird nur gelesen, eine Nachricht nur gehört.
 
 ## Zugriff
 
@@ -163,13 +164,15 @@ with urllib.request.urlopen(question, timeout=15) as news:
             print(flight["phase"] if flight else "Kein Flug")
 ```
 
-Es gibt drei Ereignisse:
+Es gibt fünf Ereignisse:
 
 | Ereignis | Was es enthält | Was damit zu tun ist |
 |---|---|---|
 | `flight` | dasselbe wie `/v1/flight` | den angezeigten Flug ersetzen |
 | `track` | dasselbe wie `/v1/flight/track` | die ganze angezeigte Strecke ersetzen |
 | `point` | einen neuen Punkt der Strecke | am Ende von `track` anfügen |
+| `messages` | dasselbe wie `/v1/messages` | zeigen, ob eine Nachricht gesendet werden kann |
+| `message` | wie eine [Sprachnachricht](#sprachnachrichten) geendet hat | es der Person sagen, die sie gesendet hat |
 
 Beim Verbinden erhalten Sie den gesamten Stand. Im Flug kommen Neuigkeiten dann jede Sekunde, oder im Takt aus den Einstellungen.
 Sonst kommt `flight` mindestens alle 5 Sekunden, auch wenn sich nichts ändert, um zu zeigen, dass die Verbindung lebt.
@@ -184,19 +187,74 @@ Drei Regeln machen eine App zuverlässig:
 
 Auch eine Änderung des Tokens, des Ports oder des Takts in den Einstellungen schließt die Verbindung.
 
+## Sprachnachrichten
+
+Ihre App kann im Cockpit sprechen: Sie sendet eine kurze Aufnahme, und FlightDeck Link spielt sie nach einem Signalton auf dem
+PC ab. Anfangs ist das aus: Schalten Sie es in den [Einstellungen](settings.md#nachrichten) ein, wo Sie auch Signalton,
+Audioausgabe und Lautstärke wählen.
+
+```
+curl.exe -H "Authorization: Bearer IHR_TOKEN" --data-binary "@message.wav" http://192.168.1.50:47800/v1/messages
+```
+
+```json
+{ "id": "m-20270101-143205-1" }
+```
+
+Gesendet wird eine WAV-Datei:
+
+- PCM, 16 Bit, mono, 8 bis 48 kHz;
+- höchstens 30 Sekunden und 3 MB;
+- in höchstens 10 Sekunden gesendet, mit ihrer Größe in einem Header `Content-Length`. `curl` und die meisten Bibliotheken fügen
+  ihn selbst hinzu.
+
+Die Antwort hat den Status 202 und kommt, wenn die Nachricht beginnt. Eine abgelehnte Nachricht wird nicht für später
+aufgehoben: Senden Sie sie erneut, wenn sie noch wichtig ist.
+
+Um vorher zu wissen, ob eine Nachricht angenommen würde, fragen Sie dieselbe Adresse ab, ohne etwas zu senden:
+
+```json
+{ "ready": false, "reason": "no_flight" }
+```
+
+`reason` ist `null`, wenn `ready` gleich `true` ist. Sonst ist es `messages_off`, `no_flight`, `no_output` oder `busy`, erklärt
+bei den [Fehlern](#fehler). Das Ereignis `messages` meldet jede Änderung.
+
+Wenn die Nachricht endet, sagt das Ereignis `message`, wie:
+
+```
+event: message
+data: {"id":"m-20270101-143205-1","reason":null,"status":"played"}
+```
+
+`status` ist `played` (abgespielt) oder `failed` (gescheitert). Ist sie gescheitert, ist `reason` gleich `no_output`, wenn die
+Ausgabe währenddessen getrennt wurde, oder `stopped`, wenn die Nachricht am PC gestoppt wurde. Wird eine Nachricht im Fenster
+wiederholt, kommt kein Ereignis.
+
+Nichts wird auf den Datenträger geschrieben. Die letzte Nachricht bleibt zum Wiederholen im Speicher, bis zur nächsten, bis zum
+Ende des Fluges oder bis zum Schließen des Programms.
+
 ## Fehler
 
-Wenn etwas nicht stimmt, hat die Antwort einen anderen Status als 200 und nennt den Grund: `{"error": "bad_token"}`.
+Wenn etwas nicht stimmt, hat die Antwort einen Status ab 400 und nennt den Grund: `{"error": "bad_token"}`.
 
 | Status | Fehler | Was er bedeutet |
 |---|---|---|
-| 400 | `bad_request` | die Anfrage ist nicht so geschrieben, wie HTTP es verlangt |
+| 400 | `bad_request` | die Anfrage ist nicht so geschrieben, wie HTTP es verlangt, oder die Nachricht ist unvollständig |
 | 401 | `bad_token` | das Token fehlt oder ist falsch: Kopieren Sie es noch einmal aus den Einstellungen |
 | 403 | `bad_host` | ohne Token muss die API über ihre IP-Adresse oder einen lokalen Namen aufgerufen werden: siehe [Zugriff](#zugriff) |
+| 403 | `messages_off` | Sprachnachrichten sind in den Einstellungen ausgeschaltet |
 | 404 | `no_flight` | außerhalb eines Fluges gibt es keine Strecke |
 | 404 | `not_found` | diese Adresse gibt es nicht: Prüfen Sie die Schreibweise |
-| 405 | `bad_method` | nur GET-Anfragen werden beantwortet |
+| 405 | `bad_method` | diese Adresse beantwortet nur GET-Anfragen, und POST bei `/v1/messages` |
+| 408 | `too_slow` | die Nachricht brauchte mehr als 10 Sekunden |
+| 409 | `no_flight` | Nachrichten werden nur während eines Fluges abgespielt |
+| 409 | `busy` | eine Nachricht wird schon abgespielt |
+| 411 | `no_length` | der Header `Content-Length` fehlt |
+| 413 | `message_too_long` | die Nachricht ist länger als 30 Sekunden oder größer als 3 MB |
+| 415 | `bad_audio` | die Nachricht ist keine WAV-Datei der [erwarteten Art](#sprachnachrichten) |
 | 431 | `too_long` | die Header der Anfrage sind zu lang |
+| 503 | `no_output` | die für Nachrichten gewählte Ausgabe ist nicht angeschlossen |
 | 503 | `too_many_clients` | 8 Verbindungen sind schon offen: Schließen Sie eine |
 
 ## Künftige Änderungen
@@ -220,4 +278,5 @@ In PowerShell, unter Windows:
 $env:FLIGHTDECK_TOKEN="test"; cargo run --example replay -- vol-20261231-110312.csv 10
 ```
 
-Das Token ist dann `test`, und `10` spielt den Flug zehnmal schneller ab.
+Das Token ist dann `test`, und `10` spielt den Flug zehnmal schneller ab. Sprachnachrichten werden dort angenommen, aber nicht
+abgespielt.

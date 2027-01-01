@@ -1,7 +1,8 @@
 # Réglages
 
 Cliquez sur « Réglages » dans la fenêtre de FlightDeck Link. Vos choix sont retenus quand vous cliquez sur « Enregistrer », et
-s'appliquent aussitôt : il n'y a rien à relancer.
+s'appliquent aussitôt : il n'y a rien à relancer. Les messages vocaux ont leur propre onglet, [Messages](#messages). Tout le
+reste est sous « Général ».
 
 Vous pouvez tout laisser tel quel. Voici les choix faits pour vous au départ :
 
@@ -14,6 +15,7 @@ Vous pouvez tout laisser tel quel. Voici les choix faits pour vous au départ :
 | Vérifier au démarrage | activé |
 | Recevoir aussi les préversions | désactivé |
 | Langue | celle de Windows |
+| Accepter les messages vocaux pendant un vol | désactivé |
 
 ## Accès
 
@@ -64,6 +66,25 @@ mais elles peuvent être instables : pour un vol important, préférez une versi
 
 La fenêtre existe en français, en anglais et en allemand. Au départ, elle suit la langue de Windows, ou s'affiche en anglais si
 Windows est dans une autre langue. Ce que reçoivent vos applications ne change pas avec la langue.
+
+## Messages
+
+**Accepter pendant un vol.** Vos applications peuvent envoyer un court message vocal, entendu sur ce PC pendant un vol. Le jeton
+est nécessaire : sans lui, n'importe qui sur votre réseau pourrait parler dans votre cockpit. Si vous désactivez le jeton, les
+messages le sont aussi.
+
+**Bip.** Ce qui s'entend juste avant un message : rien, un son, deux, ou une courte mélodie. Le bouton à côté fait écouter le bip
+sur la sortie et au volume choisis plus bas.
+
+**Sortie audio.** Le casque ou les haut-parleurs où s'entendent les messages. Au départ, c'est la sortie que Windows utilise. Si
+celle que vous avez choisie est débranchée, elle s'affiche en orange et les messages sont refusés jusqu'à son retour : ils ne
+sont jamais joués ailleurs.
+
+**Volume.** Celui du bip et des messages uniquement. Les enregistrements faibles ou forts sont d'abord ramenés à peu près au même
+niveau.
+
+Dans la fenêtre principale, une ligne indique si un message est en cours. Vous pouvez l'y arrêter, puis réécouter le dernier
+jusqu'à la fin du vol.
 
 ## Si les réglages sont illisibles
 
