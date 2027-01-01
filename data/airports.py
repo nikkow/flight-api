@@ -1,7 +1,7 @@
 """Writes data/airports.txt from the airports.csv of OurAirports (public domain).
 
     curl -O https://davidmegginson.github.io/ourairports-data/airports.csv
-    python3 data/airports.py airports.csv
+    python3 data/airports.py < airports.csv
 """
 
 import csv
@@ -22,9 +22,9 @@ def short(name):
     return re.sub(r"( International)? Airport$", "", name)
 
 
-with open(sys.argv[1], encoding="utf-8") as file:
-    # A code used twice goes to the field in use, then to the largest.
-    fields = sorted(csv.DictReader(file), key=lambda field: SIZES.index(field["type"]))
+sys.stdin.reconfigure(encoding="utf-8")
+# A code used twice goes to the field in use, then to the largest.
+fields = sorted(csv.DictReader(sys.stdin), key=lambda field: SIZES.index(field["type"]))
 
 names = {}
 for column in ("icao_code", "ident", "gps_code"):
