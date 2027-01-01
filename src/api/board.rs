@@ -7,18 +7,19 @@ use serde_json::{Value, json};
 
 use crate::live::{Live, point_json};
 use crate::track::Change;
+use crate::voice::{self, Refusal};
 
 /// Events a client may be late by before it is dropped: it then reconnects and gets everything.
 const MAX_LATE: usize = 32;
 
 /// Shared between the thread that follows the flight and those that answer.
-#[derive(Default)]
 pub struct Board(Mutex<State>);
 
-#[derive(Default)]
 struct State {
     flight: Value,
     track: Value,
+    /// Whether a voice message would be played.
+    ready: Value,
     listeners: Vec<SyncSender<Event>>,
 }
 
@@ -29,6 +30,28 @@ pub enum Event {
     Flight { text: String, phase: Value },
     /// A change of the path.
     Path(String),
+    /// News of the voice messages.
+    Voice(String),
+}
+
+impl Event {
+    /// What is sent of it.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Flight { text, .. } | Self::Path(text) | Self::Voice(text) => text,
+        }
+    }
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Self(Mutex::new(State {
+            flight: Value::Null,
+            track: Value::Null,
+            ready: voice::ready(Some(Refusal::Off)),
+            listeners: Vec::new(),
+        }))
+    }
 }
 
 impl Board {
@@ -65,6 +88,24 @@ impl Board {
         self.state().flight.clone()
     }
 
+    pub fn has_flight(&self) -> bool {
+        !self.state().flight.is_null()
+    }
+
+    /// Tells the clients whether a voice message would be played, when it changes.
+    pub fn tell_ready(&self, ready: Value) {
+        let mut state = self.state();
+        if state.ready != ready {
+            state.tell(Event::Voice(event_text("messages", &ready)));
+            state.ready = ready;
+        }
+    }
+
+    /// Tells the clients how a voice message ended.
+    pub fn tell_end(&self, end: &Value) {
+        self.state().tell(Event::Voice(event_text("message", end)));
+    }
+
     /// The path flown and what is left, `null` outside a flight.
     pub fn track(&self) -> Value {
         self.state().track.clone()
@@ -77,6 +118,7 @@ impl Board {
         if !state.track.is_null() {
             first.push_str(&event_text("track", &state.track));
         }
+        first.push_str(&event_text("messages", &state.ready));
         let (sender, receiver) = sync_channel(MAX_LATE);
         state.listeners.push(sender);
         (first, receiver)
@@ -113,17 +155,13 @@ mod tests {
         let board = Board::default();
         let mut live = Live::default();
         let (first, events) = board.listen();
-        assert_eq!(first, "event: flight\ndata: {\"flight\":null}\n\n");
+        let off = "event: messages\ndata: {\"ready\":false,\"reason\":\"messages_off\"}\n\n";
+        assert_eq!(first, format!("event: flight\ndata: {{\"flight\":null}}\n\n{off}"));
 
         let mut reading = parked();
         let change = live.observe(0, Some(&reading), None);
         board.publish(&live, change);
-        let names = |events: &Receiver<Event>| -> Vec<String> {
-            let text = |event| match event {
-                Event::Flight { text, .. } | Event::Path(text) => text,
-            };
-            events.try_iter().map(|event| text(event).lines().next().unwrap().to_owned()).collect()
-        };
+        let names = |events: &Receiver<Event>| -> Vec<String> { events.try_iter().map(|event| event.text().lines().next().unwrap().to_owned()).collect() };
         assert_eq!(names(&events), ["event: flight", "event: track"]);
 
         reading.ground_speed_kt = 20.0;

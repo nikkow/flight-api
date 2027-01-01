@@ -29,7 +29,7 @@ impl Pace {
 
     /// Takes in `event`, and gives what is to be sent at `now`, if it is time.
     ///
-    /// Of the flight, only the last state is kept. Of its path, nothing is lost. A new phase never waits.
+    /// A voice message does not wait for the flight. Of the flight, only the last state is kept. Of its path, nothing is lost. A new phase never waits.
     pub fn take(&mut self, event: Event, now: Instant) -> Option<String> {
         let is_urgent = match event {
             Event::Flight { text, phase } => {
@@ -40,6 +40,7 @@ impl Pace {
                 self.path.push_str(&text);
                 false
             }
+            Event::Voice(text) => return Some(text),
         };
         let is_time = self.every <= TICK || self.sent_at.is_none_or(|sent_at| now.duration_since(sent_at) + TICK / 2 >= self.every);
         if !is_urgent && !is_time {
@@ -97,5 +98,11 @@ mod tests {
     fn never_holds_a_new_phase_back() {
         let events = [(0, flight("a", "taxi")), (1, flight("b", "taxi")), (2, flight("c", "climb"))];
         assert_eq!(sent(10, events), [(0, "a".to_owned()), (2, "c".to_owned())]);
+    }
+
+    #[test]
+    fn never_holds_a_voice_message_back() {
+        let events = [(0, flight("a", "taxi")), (1, flight("b", "taxi")), (2, Event::Voice("v".to_owned()))];
+        assert_eq!(sent(10, events), [(0, "a".to_owned()), (2, "v".to_owned())]);
     }
 }

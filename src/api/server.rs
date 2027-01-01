@@ -359,6 +359,7 @@ mod tests {
         let mut next = |wanted: &str| lines.by_ref().find(|line| line.starts_with(wanted)).unwrap();
         assert_eq!(next("HTTP"), "HTTP/1.1 200 OK");
         assert_eq!(next("data"), "data: {\"flight\":null}");
+        assert_eq!(next("data"), "data: {\"ready\":false,\"reason\":\"messages_off\"}");
         server.fly();
         assert!(next("data").contains("\"phase\":\"gate\""));
         assert!(next("data").contains("\"track\":[]"));

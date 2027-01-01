@@ -22,6 +22,7 @@ pub mod summary;
 pub mod track;
 pub mod update;
 pub mod values;
+pub mod voice;
 #[cfg(windows)]
 pub mod window;
 pub mod words;
