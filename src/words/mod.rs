@@ -102,6 +102,7 @@ pub struct Words {
     pub messages: &'static str,
     pub audio_messages: &'static str,
     pub take_messages: &'static str,
+    pub only_in_flight: &'static str,
     pub needs_token: &'static str,
     pub chime: &'static str,
     /// In the order of `Chime::ALL`.
