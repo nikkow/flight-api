@@ -2,6 +2,7 @@
 
 pub mod chime;
 pub mod level;
+mod mp3;
 #[cfg(windows)]
 pub mod output;
 pub mod sound;

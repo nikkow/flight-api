@@ -59,3 +59,5 @@ GPL-3.0
 
 The names of airports come from [OurAirports](https://ourairports.com/data/), in the public domain;
 `data/airports.py` updates them.
+
+MP3 files are read by [Symphonia](https://github.com/pdeljanov/Symphonia), under the MPL-2.0.
