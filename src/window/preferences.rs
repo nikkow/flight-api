@@ -1,33 +1,37 @@
 //! The window of the settings. Nothing changes before they are saved.
 
+mod messages;
+
 use std::cell::RefCell;
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, DC_BRUSH, EndPaint, GetMonitorInfoW, GetStockObject, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, PAINTSTRUCT,
-    RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow, SetBkColor, SetDCBrushColor, SetTextColor,
+    RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow, SetBkColor, SetDCBrushColor, SetTextColor, SetViewportOrgEx,
 };
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, EM_SETLIMITTEXT};
+use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, EM_SETLIMITTEXT, MEASUREITEMSTRUCT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, ODT_MENU, TRACKBAR_CLASSW};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows_sys::Win32::UI::Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW, SHGetPathFromIDListEx};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, EN_CHANGE, ES_NUMBER, GetClientRect, GetDlgItem, GetWindowRect,
     GetWindowTextW, IDC_ARROW, IDCANCEL, IDOK, IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MSG, RegisterClassW, SW_HIDE, SW_SHOW, SendMessageW,
-    SetTimer, SetWindowTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSW,
-    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    SetTimer, SetWindowTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DEVICECHANGE, WM_DRAWITEM, WM_ERASEBKGND, WM_HSCROLL,
+    WM_MEASUREITEM, WM_NOTIFY, WM_PAINT, WM_SETFONT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
-use super::draw::{self, AMBER, DIM, FAINT, IVORY, LINE, MARGIN, PANEL, fonts};
-use super::{Text, copy, darken_title, program, wide, words};
+use super::draw::{self, AMBER, DIM, FAINT, IVORY, LINE, MARGIN, NIGHT, PANEL, fonts};
+use super::{Text, copy, darken_title, picker, program, wide, words};
 use crate::language::Language;
 use crate::settings::{self, PACES, Settings};
 use crate::update::{Update, VERSION};
 
 const WIDTH: i32 = 800;
-const HEIGHT: i32 = 448;
+const HEIGHT: i32 = TOP + 448;
+/// The names of the two parts are above. The places below start from here.
+const TOP: i32 = 44;
 const COLUMN: i32 = 352;
 /// Where the right column starts.
 const RIGHT: i32 = WIDTH - MARGIN - COLUMN;
@@ -64,7 +68,15 @@ const PACE_WIDTH: i32 = 48;
 const LANGUAGE_ID: i32 = 50;
 const LANGUAGE_WIDTH: i32 = 80;
 
-/// Every button in the order of the Tab key, the port aside: its words, read aloud too, and its place.
+const GENERAL_ID: i32 = 60;
+const MESSAGES_ID: i32 = 61;
+/// The names of the two parts.
+const TABS: [(i32, Text, [i32; 4]); 2] = [
+    (GENERAL_ID, |words| words.general, [MARGIN, 12 - TOP, 84, 31]),
+    (MESSAGES_ID, |words| words.messages, [MARGIN + 92, 12 - TOP, 100, 31]),
+];
+
+/// Every button of the first part in the order of the Tab key, the port aside: its words, read aloud too, and its place.
 const BUTTONS: [(i32, Text, [i32; 4]); 13] = [
     (ASK_ID, |words| words.ask_token, [MARGIN, 48, COLUMN, 18]),
     (REVEAL_ID, |words| words.reveal, [MARGIN + 288, TOKEN_Y, 30, 30]),
@@ -94,6 +106,10 @@ struct Draft {
     is_renewing: bool,
     was_copied: bool,
     problem: String,
+    /// Whether the part about the messages is shown, in place of the rest.
+    is_on_messages: bool,
+    /// Whether the output chosen for the messages is missing.
+    is_unplugged: bool,
 }
 
 thread_local! {
@@ -150,8 +166,28 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
         darken_title(window);
         let button = |id: i32, text: &str, [x, y, width, height]: [i32; 4]| {
             let style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32;
-            create("BUTTON", text, style, id, draw::area(x, y, width, height), window);
+            create("BUTTON", text, style, id, draw::area(x, TOP + y, width, height), window);
         };
+        for (id, text, place) in TABS.into_iter().chain(messages::BUTTONS) {
+            button(id, text(words()), place);
+        }
+        messages::prepare();
+        let [x, y, width, height] = messages::VOLUME_AREA;
+        let slider = CreateWindowExW(
+            0,
+            TRACKBAR_CLASSW,
+            wide(words().volume).as_ptr(),
+            WS_CHILD | WS_TABSTOP | messages::VOLUME_STYLE,
+            draw::scaled(x),
+            draw::scaled(TOP + y),
+            draw::scaled(width),
+            draw::scaled(height),
+            window,
+            messages::VOLUME_ID as usize as _,
+            instance,
+            ptr::null(),
+        );
+        messages::set_volume(slider, settings.volume);
         for (id, text, place) in BUTTONS {
             if id == CANCEL_ID {
                 for (index, language) in Language::ALL.into_iter().enumerate() {
@@ -161,7 +197,7 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
             }
             button(id, text(words()), place);
             if id == REPLACE_ID {
-                let area = draw::area(MARGIN + COLUMN - 80, PORT_Y + 5, 70, 20);
+                let area = draw::area(MARGIN + COLUMN - 80, TOP + PORT_Y + 5, 70, 20);
                 let port = create("EDIT", "", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER as u32, PORT_ID, area, window);
                 SendMessageW(port, WM_SETFONT, fonts().text, 0);
                 SendMessageW(port, EM_SETLIMITTEXT, 5, 0);
@@ -183,6 +219,8 @@ pub fn open(owner: HWND, settings: &Settings) -> Option<HWND> {
             is_renewing: false,
             was_copied: false,
             problem: String::new(),
+            is_on_messages: false,
+            is_unplugged: messages::is_unplugged(settings),
         }));
         arrange(window);
         EnableWindow(owner, 0);
@@ -225,7 +263,8 @@ pub fn refresh() {
 fn buttons() -> impl Iterator<Item = i32> {
     let paces = (0..PACES.len() as i32).map(|index| PACE_ID + index);
     let languages = (0..Language::ALL.len() as i32).map(|index| LANGUAGE_ID + index);
-    BUTTONS.into_iter().map(|(id, ..)| id).chain(paces).chain(languages)
+    let named = TABS.into_iter().chain(messages::BUTTONS).chain(BUTTONS);
+    named.map(|(id, ..)| id).chain(paces).chain(languages)
 }
 
 // Shows, hides and enables what the choices made so far call for, then draws all of it again.
@@ -234,8 +273,12 @@ fn arrange(window: HWND) {
         return;
     };
     let is_checking = matches!(*super::updates(), Update::Checking);
-    for id in buttons().chain([PORT_ID]) {
+    let Some(is_on_messages) = with(|draft| draft.is_on_messages) else { return };
+    for id in buttons().chain([PORT_ID, messages::VOLUME_ID]) {
         let is_shown = match id {
+            GENERAL_ID | MESSAGES_ID | CANCEL_ID | SAVE_ID => true,
+            messages::TAKE_ID..=messages::VOLUME_ID => is_on_messages,
+            _ if is_on_messages => false,
             KEEP_ID | REPLACE_ID => renewing,
             COPY_ID | PORT_ID | PACE_ID..LANGUAGE_ID => !renewing,
             _ => true,
@@ -246,6 +289,7 @@ fn arrange(window: HWND) {
             RENEW_ID => asks && !renewing,
             BROWSE_ID => records,
             CHECK_ID => !is_checking,
+            messages::TAKE_ID..=messages::VOLUME_ID => with(|draft| messages::is_enabled(id, draft)).unwrap_or(false),
             _ => true,
         };
         // SAFETY: `window` is open.
@@ -274,16 +318,59 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
         }
         WM_DRAWITEM => {
             // SAFETY: Windows gives a valid description with this message.
-            draw_button(unsafe { &*(lparam as *const DRAWITEMSTRUCT) });
+            let item = unsafe { &*(lparam as *const DRAWITEMSTRUCT) };
+            if item.CtlType == ODT_MENU {
+                // SAFETY: as above, and the only menus are those of the picker.
+                unsafe { picker::draw(item) };
+            } else {
+                draw_button(item);
+            }
             1
         }
-        WM_CTLCOLOREDIT => {
+        WM_MEASUREITEM => {
+            // SAFETY: Windows gives a valid description with this message, sent for the menus of the picker.
+            unsafe {
+                let item = &mut *(lparam as *mut MEASUREITEMSTRUCT);
+                if item.CtlType == ODT_MENU {
+                    picker::measure(item);
+                }
+            }
+            1
+        }
+        WM_NOTIFY => {
+            // SAFETY: Windows gives a valid description with this message, longer for the drawing of the slider.
+            unsafe {
+                let about = &*(lparam as *const NMHDR);
+                if about.idFrom == messages::VOLUME_ID as usize && about.code == NM_CUSTOMDRAW {
+                    messages::draw_volume(&*(lparam as *const NMCUSTOMDRAW))
+                } else {
+                    0
+                }
+            }
+        }
+        WM_HSCROLL => {
+            messages::volume_changed(lparam as HWND);
+            0
+        }
+        // Something was plugged in or out.
+        WM_DEVICECHANGE => {
+            let is_new = with(|draft| {
+                let is_unplugged = messages::is_unplugged(&draft.new);
+                std::mem::replace(&mut draft.is_unplugged, is_unplugged) != is_unplugged
+            });
+            if is_new == Some(true) {
+                arrange(window);
+            }
+            1
+        }
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC => {
             let dc = wparam as HDC;
-            // SAFETY: `dc` is the one the port is about to be drawn with; the brush belongs to Windows.
+            let back = if message == WM_CTLCOLOREDIT { PANEL } else { NIGHT };
+            // SAFETY: `dc` is the one the port or the slider is about to be drawn with; the brush belongs to Windows.
             unsafe {
                 SetTextColor(dc, IVORY);
-                SetBkColor(dc, PANEL);
-                SetDCBrushColor(dc, PANEL);
+                SetBkColor(dc, back);
+                SetDCBrushColor(dc, back);
                 GetStockObject(DC_BRUSH) as LRESULT
             }
         }
@@ -340,6 +427,14 @@ fn press(window: HWND, id: i32) {
                 super::look_for_updates(owner, prereleases);
             }
         }
+        messages::CHIME_ID => messages::pick_chime(window),
+        messages::OUTPUT_ID => messages::pick_output(window),
+        messages::HEAR_ID => {
+            if let Some(choices) = with(|draft| draft.new.voice()) {
+                super::try_chime(choices);
+            }
+            return;
+        }
         IDCANCEL | CANCEL_ID => return close(),
         SAVE_ID => return save(window),
         _ => choose(id),
@@ -373,12 +468,14 @@ fn choose(id: i32) {
                     Err(error) => draft.problem = (words().no_new_token)(&error.to_string()),
                 }
             }
-            LANGUAGE_ID.. => {
+            GENERAL_ID | MESSAGES_ID => draft.is_on_messages = id == MESSAGES_ID,
+            messages::TAKE_ID => new.takes_messages = !new.takes_messages,
+            LANGUAGE_ID..GENERAL_ID => {
                 if let Some(&language) = Language::ALL.get((id - LANGUAGE_ID) as usize) {
                     new.language = Some(language);
                 }
             }
-            PACE_ID.. => {
+            PACE_ID..LANGUAGE_ID => {
                 if let Some(&pace) = PACES.get((id - PACE_ID) as usize) {
                     new.every_s = pace;
                 }
@@ -396,7 +493,7 @@ fn port_changed(window: HWND) {
         draft.port = String::from_utf16_lossy(&text[..length as usize]);
         draft.problem.clear();
     });
-    let below = draw::area(0, WARNING_Y, WIDTH, HEIGHT - WARNING_Y);
+    let below = draw::area(0, TOP + WARNING_Y, WIDTH, HEIGHT - TOP - WARNING_Y);
     // SAFETY: `window` is open.
     unsafe { RedrawWindow(window, &below, ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE) };
 }
@@ -483,6 +580,9 @@ fn draw_button(item: &DRAWITEMSTRUCT) {
             RENEW_ID => draw::icon_button(item, draw::RENEW),
             COPY_ID if draft.was_copied => draw::button(item, words().copied),
             REPLACE_ID | SAVE_ID => draw::main_button(item, text),
+            GENERAL_ID => draw::tab(item, words().general, !draft.is_on_messages),
+            MESSAGES_ID => draw::tab(item, words().messages, draft.is_on_messages),
+            messages::TAKE_ID..=messages::VOLUME_ID => messages::draw_button(item, draft),
             LANGUAGE_ID.. => {
                 let language = Language::ALL[(id - LANGUAGE_ID) as usize];
                 draw::choice(item, language.name(), language == new.spoken());
@@ -519,21 +619,34 @@ fn paint(window: HWND) {
     unsafe {
         let mut paint: PAINTSTRUCT = std::mem::zeroed();
         let dc = BeginPaint(window, &mut paint);
+        SetViewportOrgEx(dc, 0, draw::scaled(TOP), ptr::null_mut());
         with(|draft| {
-            access(dc, draft);
-            if draft.is_renewing {
-                draw::warning(dc, MARGIN, 134, COLUMN, &words().renew_warning);
+            draw::fill(dc, draw::area(MARGIN, -1, WIDTH - 2 * MARGIN, 1), LINE);
+            if draft.is_on_messages {
+                messages::paint(dc, &draft.new);
             } else {
-                network(dc, draft);
+                general(dc, draft);
             }
-            records(dc, &draft.new);
-            versions(dc, &draft.new);
-            draw::fill(dc, draw::area(RIGHT, LANGUAGE_Y - 14, COLUMN, 1), LINE);
-            heading(dc, RIGHT, LANGUAGE_Y + 4, words().language);
             draw::fill(dc, draw::area(MARGIN, BOTTOM_Y - 14, WIDTH - 2 * MARGIN, 1), LINE);
             draw::row(dc, fonts().text, AMBER, draw::area(MARGIN, BOTTOM_Y + 6, 510, 20), &draft.problem, false);
         });
         EndPaint(window, &paint);
+    }
+}
+
+unsafe fn general(dc: HDC, draft: &Draft) {
+    // SAFETY: `dc` is valid while painting.
+    unsafe {
+        access(dc, draft);
+        if draft.is_renewing {
+            draw::warning(dc, MARGIN, 134, COLUMN, &words().renew_warning);
+        } else {
+            network(dc, draft);
+        }
+        records(dc, &draft.new);
+        versions(dc, &draft.new);
+        draw::fill(dc, draw::area(RIGHT, LANGUAGE_Y - 14, COLUMN, 1), LINE);
+        heading(dc, RIGHT, LANGUAGE_Y + 4, words().language);
     }
 }
 
@@ -605,11 +718,59 @@ unsafe fn versions(dc: HDC, new: &Settings) {
 pub mod tests {
     use super::super::tests::Camera;
     use super::*;
+    use crate::voice::Output;
+    use crate::voice::chime::Chime;
 
     #[test]
     fn hides_most_of_the_token() {
         assert_eq!(masked("a1b2c3"), "a1b•••");
         assert_eq!(masked("é"), "é");
+    }
+
+    // The pictures do not depend on what the machine has plugged in.
+    fn walk_through_the_messages(window: HWND, camera: &Camera) {
+        // SAFETY: `window` is open.
+        let click = |id: i32| unsafe { SendMessageW(window, WM_COMMAND, id as usize, 0) };
+        let plug = |is_unplugged: bool| {
+            with(|draft| draft.is_unplugged = is_unplugged);
+            arrange(window);
+        };
+        click(MESSAGES_ID);
+        plug(false);
+        camera.see(window, "messages-off");
+        click(messages::TAKE_ID);
+        with(|draft| {
+            draft.new.output = Some(Output {
+                id: "gone".to_owned(),
+                name: "Casque (USB Audio)".to_owned(),
+            });
+        });
+        // SAFETY: `window` is open.
+        let slider = unsafe { GetDlgItem(window, messages::VOLUME_ID) };
+        messages::set_volume(slider, 35);
+        // SAFETY: as above.
+        unsafe { SendMessageW(window, WM_HSCROLL, 0, slider as LPARAM) };
+        plug(false);
+        let (_, _, pixels) = camera.see(window, "messages");
+        let grey = pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[..3] == [0xF0; 3]).count();
+        assert_eq!(grey, 0);
+        plug(true);
+        camera.see(window, "messages-unplugged");
+        picker::tests::answer(window, 4, camera, "messages-chimes");
+        click(messages::CHIME_ID);
+        picker::tests::answer(window, 0, camera, "messages-outputs");
+        click(messages::OUTPUT_ID);
+        let choices = with(|draft| draft.new.voice()).unwrap();
+        assert_eq!(choices.chime, Chime::Melody);
+        assert!(choices.output.is_some());
+        assert_eq!((choices.is_on, choices.volume), (true, 35));
+        click(GENERAL_ID);
+        click(ASK_ID);
+        click(MESSAGES_ID);
+        camera.see(window, "messages-no-token");
+        assert!(!with(|draft| draft.new.voice().is_on).unwrap());
+        click(GENERAL_ID);
+        click(ASK_ID);
     }
 
     /// Goes through the choices over `owner`, and gives them up.
@@ -647,6 +808,7 @@ pub mod tests {
         click(REPLACE_ID);
         assert_ne!(token(), kept.token);
         click(REVEAL_ID);
+        walk_through_the_messages(window, camera);
         for id in [ASK_ID, RECORDS_ID, PACE_ID + 2, LANGUAGE_ID + 2] {
             click(id);
         }
