@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 use crate::api::server::{Access, PORT};
 use crate::language::Language;
+use crate::voice::chime::Chime;
+use crate::voice::{Choices, Output};
 
 /// 128 bits, in hexadecimal.
 const TOKEN_LEN: usize = 32;
@@ -35,6 +37,14 @@ pub struct Settings {
     pub prereleases: bool,
     /// The language of the window: the one of Windows when there is none.
     pub language: Option<Language>,
+    /// Whether the clients may speak in the cockpit. Only those that show the token.
+    pub takes_messages: bool,
+    /// What comes before a message.
+    pub chime: Chime,
+    /// Where the messages are heard: the output of Windows when there is none.
+    pub output: Option<Output>,
+    /// Of the messages, out of 100.
+    pub volume: u8,
 }
 
 impl Settings {
@@ -50,6 +60,10 @@ impl Settings {
             looks_for_updates: true,
             prereleases: false,
             language: None,
+            takes_messages: false,
+            chime: Chime::Double,
+            output: None,
+            volume: 70,
         }
     }
 
@@ -90,6 +104,16 @@ impl Settings {
         }
     }
 
+    /// Who may speak in the cockpit, and how they are heard.
+    pub fn voice(&self) -> Choices {
+        Choices {
+            is_on: self.takes_messages && self.asks_token,
+            chime: self.chime,
+            output: self.output.clone(),
+            volume: self.volume,
+        }
+    }
+
     /// The language to show the window in.
     #[cfg(windows)]
     pub fn spoken(&self) -> Language {
@@ -111,6 +135,10 @@ impl Settings {
             looks_for_updates: is_on("looks_for_updates", first.looks_for_updates),
             prereleases: is_on("prereleases", first.prereleases),
             language: value["language"].as_str().and_then(Language::from_code),
+            takes_messages: is_on("takes_messages", first.takes_messages),
+            chime: value["chime"].as_str().and_then(Chime::from_code).unwrap_or(first.chime),
+            output: output(&value["output"]),
+            volume: value["volume"].as_u64().map_or(first.volume, |volume| volume.min(100) as u8),
             ..first
         })
     }
@@ -126,9 +154,20 @@ impl Settings {
             "looks_for_updates": self.looks_for_updates,
             "prereleases": self.prereleases,
             "language": self.language.map(Language::code),
+            "takes_messages": self.takes_messages,
+            "chime": self.chime.code(),
+            "output": self.output.as_ref().map(|output| json!({ "id": output.id, "name": output.name })),
+            "volume": self.volume,
         });
         format!("{value:#}\n")
     }
+}
+
+fn output(value: &Value) -> Option<Output> {
+    Some(Output {
+        id: value["id"].as_str()?.to_owned(),
+        name: value["name"].as_str()?.to_owned(),
+    })
 }
 
 fn token(random: &Random) -> String {
@@ -188,6 +227,13 @@ mod tests {
             looks_for_updates: false,
             prereleases: true,
             language: Some(Language::German),
+            takes_messages: true,
+            chime: Chime::Melody,
+            output: Some(Output {
+                id: "{0.0.0.00000000}.{a}".to_owned(),
+                name: "Casque (USB Audio)".to_owned(),
+            }),
+            volume: 35,
             ..made
         };
         changed.save(&path).unwrap();
@@ -216,6 +262,16 @@ mod tests {
         let settings = Settings::new("ab".repeat(16));
         assert_eq!(settings.access().token, Some("ab".repeat(16)));
         assert_eq!(Settings { asks_token: false, ..settings }.access().token, None);
+    }
+
+    #[test]
+    fn lets_nobody_speak_without_the_token() {
+        let settings = Settings {
+            takes_messages: true,
+            ..Settings::new("ab".repeat(16))
+        };
+        assert!(settings.voice().is_on);
+        assert!(!Settings { asks_token: false, ..settings }.voice().is_on);
     }
 
     #[test]
