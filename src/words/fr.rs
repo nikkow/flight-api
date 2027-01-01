@@ -91,7 +91,7 @@ pub static FRENCH: Words = Words {
     save: "Enregistrer",
     general: "Général",
     messages: "Messages",
-    voice_messages: "Messages vocaux",
+    audio_messages: "Messages audio",
     take_messages: "Accepter pendant un vol",
     needs_token: "Demande le jeton, à activer dans « Général ».",
     chime: "Bip",

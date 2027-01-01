@@ -100,7 +100,7 @@ pub struct Words {
     pub save: &'static str,
     pub general: &'static str,
     pub messages: &'static str,
-    pub voice_messages: &'static str,
+    pub audio_messages: &'static str,
     pub take_messages: &'static str,
     pub needs_token: &'static str,
     pub chime: &'static str,
