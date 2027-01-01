@@ -19,7 +19,7 @@ In all the examples, replace `192.168.1.50:47800` with the address your window s
 
 A browser cannot send the token, the password that protects your flight. So for this try only, turn it off:
 
-1. In FlightDeck Link, open "Settings", untick "Ask for a token", then "Save".
+1. In FlightDeck Link, open the settings (the gear), untick "Ask for a token", then "Save".
 2. In a browser, open the address of your window followed by `/v1/flight`: `http://192.168.1.50:47800/v1/flight`
 
 Without a flight in progress, you read `{"flight":null}`: it works, there is just nothing to tell yet. Load a flight in the
@@ -30,7 +30,7 @@ Once done, tick "Ask for a token" again, then "Save".
 ## Ask with the token
 
 The token is a long series of letters and digits, made by FlightDeck Link. Your app sends it with each question, to prove that
-it may read the flight. To get yours, open "Settings" and press "Copy the token".
+it may read the flight. To get yours, open the settings (the gear) and press "Copy the token".
 
 Windows has a tool to ask questions from the keyboard, `curl.exe`. Open PowerShell from the Start menu and type this on one
 line, with your address, and your token in place of `YOUR_TOKEN`:

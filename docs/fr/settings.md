@@ -1,6 +1,6 @@
 # Réglages
 
-Cliquez sur « Réglages » dans la fenêtre de FlightDeck Link. Vos choix sont retenus quand vous cliquez sur « Enregistrer », et
+Cliquez sur l'engrenage dans la fenêtre de FlightDeck Link. Vos choix sont retenus quand vous cliquez sur « Enregistrer », et
 s'appliquent aussitôt : il n'y a rien à relancer. Les messages audio ont leur propre onglet, [Messages](#messages). Tout le
 reste est sous « Général ».
 
@@ -15,7 +15,7 @@ Vous pouvez tout laisser tel quel. Voici les choix faits pour vous au départ :
 | Vérifier au démarrage | activé |
 | Recevoir aussi les préversions | désactivé |
 | Langue | celle de Windows |
-| Accepter les messages audio pendant un vol | désactivé |
+| Activer les messages audio | désactivé |
 
 ## Accès
 
@@ -49,7 +49,7 @@ Quand vous changez le jeton, le port ou ce rythme, les applications connectées 
 `vol-<date>.csv`. Vous pouvez l'ouvrir dans un tableur comme Excel, par exemple pour tracer l'altitude d'un vol. Un même fichier
 sert de l'ouverture du programme à sa fermeture.
 
-« Parcourir » choisit le dossier de ces fichiers. Quand vous en changez, un nouveau fichier y commence.
+Dans la fenêtre, le symbole du dossier ouvre leur emplacement. « Parcourir » en choisit un autre. Quand vous en changez, un nouveau fichier y commence.
 
 Si le disque est plein ou débranché, l'enregistrement s'arrête, mais vos applications reçoivent toujours le vol.
 
@@ -69,7 +69,8 @@ Windows est dans une autre langue. Ce que reçoivent vos applications ne change 
 
 ## Messages
 
-**Accepter pendant un vol.** Vos applications peuvent envoyer un court message audio, entendu sur ce PC pendant un vol. Le jeton
+**Activer les messages audio.** Vos applications peuvent envoyer un court message audio, entendu sur ce PC. Il ne s'entend que
+pendant un vol : le reste du temps, ou quand ce choix est désactivé, les messages sont refusés. Le jeton
 est nécessaire : sans lui, n'importe qui sur votre réseau pourrait se faire entendre dans votre cockpit. Si vous désactivez le jeton, les
 messages le sont aussi.
 

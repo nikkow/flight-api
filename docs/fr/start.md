@@ -19,7 +19,7 @@ Dans tous les exemples, remplacez `192.168.1.50:47800` par l'adresse affichée d
 
 Un navigateur ne sait pas envoyer le jeton, le mot de passe qui protège votre vol. Le temps de cet essai, désactivez-le :
 
-1. Dans FlightDeck Link, ouvrez « Réglages », décochez « Demander un jeton », puis cliquez sur « Enregistrer ».
+1. Dans FlightDeck Link, ouvrez les réglages (l'engrenage), décochez « Demander un jeton », puis cliquez sur « Enregistrer ».
 2. Dans un navigateur, ouvrez l'adresse de votre fenêtre suivie de `/v1/flight` : `http://192.168.1.50:47800/v1/flight`
 
 Si aucun vol n'est en cours, vous lisez `{"flight":null}` : tout fonctionne, il n'y a simplement rien à raconter pour
@@ -30,7 +30,7 @@ Une fois l'essai terminé, cochez de nouveau « Demander un jeton », puis « En
 ## Demander avec le jeton
 
 Le jeton est une longue suite de lettres et de chiffres, créée par FlightDeck Link. Votre application l'envoie avec chaque
-question, pour prouver qu'elle a le droit de lire le vol. Pour obtenir le vôtre, ouvrez « Réglages » et cliquez sur « Copier le
+question, pour prouver qu'elle a le droit de lire le vol. Pour obtenir le vôtre, ouvrez les réglages (l'engrenage) et cliquez sur « Copier le
 jeton ».
 
 Windows possède un outil pour poser des questions au clavier, `curl.exe`. Ouvrez PowerShell depuis le menu Démarrer et tapez
