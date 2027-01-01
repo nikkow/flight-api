@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn writes_numbers_as_they_are_read() {
-        assert_eq!((spoken(26.4, &FRENCH), spoken(65.0, &FRENCH)), ("26 min".to_owned(), "1 h 05".to_owned()));
+        assert_eq!((spoken(26.4, &FRENCH), spoken(65.0, &FRENCH)), ("26 min".to_owned(), "1h05".to_owned()));
         assert_eq!(spoken(65.0, &GERMAN), "1 Std. 05 Min.");
         assert_eq!(thousands(400, &FRENCH), "400");
         let written = [&FRENCH, &ENGLISH, &GERMAN].map(|words| thousands(36_000, words));

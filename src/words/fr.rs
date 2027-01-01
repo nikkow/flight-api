@@ -20,7 +20,7 @@ pub static FRENCH: Words = Words {
     ready: "Prêt",
     ready_detail: "Le vol apparaîtra dès qu'il commence.",
     minutes: |it| format!("{it} min"),
-    hours: |hours, minutes| format!("{hours} h {minutes:02}"),
+    hours: |hours, minutes| format!("{hours}h{minutes:02}"),
     thousands: "\u{a0}",
     // The simulator cannot be reached.
     waiting: "En attente",
@@ -41,7 +41,7 @@ pub static FRENCH: Words = Words {
     message_playing: "Message en cours",
     hear_again: "Réécouter le message",
     messages_off: "Messages désactivés",
-    clock: |hour, minute| format!("{hour} h {minute:02}"),
+    clock: |hour, minute| format!("{hour}h{minute:02}"),
     off_network: |it| format!("Port {it}, PC hors réseau"),
     api_port_taken: |it| format!("API arrêtée : port {it} déjà pris"),
     api_unreadable: |it| format!("API arrêtée : réglages illisibles ({it})"),
