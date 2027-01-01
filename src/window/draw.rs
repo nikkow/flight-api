@@ -124,7 +124,7 @@ pub fn paint(window: HWND, summary: &Summary, columns: &[Vec<Line>; 2], address:
             Ok(address) => (VERSION_WIDTH, DIM, address),
             Err(problem) => (0, AMBER, problem),
         };
-        row(dc, fonts().small, color, area(MARGIN + x, BOTTOM_Y + 3, inner - x, 17), address, x > 0);
+        row(dc, fonts().small, color, area(MARGIN + x, BOTTOM_Y + 1, inner - x, 17), address, x > 0);
         details(dc, columns);
         program(dc, updates, prereleases);
         EndPaint(window, &paint);
