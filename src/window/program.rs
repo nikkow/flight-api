@@ -12,12 +12,14 @@ use crate::api::board::Board;
 use crate::api::server::Server;
 use crate::probe::{self, Records, Target};
 use crate::settings::{self, Settings};
+use crate::voice::Voice;
 use crate::words::Words;
 
 pub struct Program {
     path: PathBuf,
     settings: Settings,
     board: Arc<Board>,
+    voice: Arc<Voice>,
     /// `None` while the port is taken by another program.
     server: Option<Server>,
     /// Closed with the program, which ends the reading of the simulator.
@@ -35,16 +37,18 @@ impl Program {
     ///
     /// # Errors
     /// When the settings cannot be read.
-    pub fn start(path: PathBuf, board: Arc<Board>) -> io::Result<(Self, Reading, Option<String>)> {
+    pub fn start(path: PathBuf, board: Arc<Board>, voice: Arc<Voice>) -> io::Result<(Self, Reading, Option<String>)> {
         let settings = Settings::load(&path, settings::random)?;
         let (records, problem) = records_or_none(&settings);
         // Told by the window, in place of the address.
-        let server = serve(&settings, &board).ok();
+        let server = serve(&settings, &board, &voice).ok();
+        voice.follow(settings.voice());
         let (sender, orders) = channel();
         let program = Self {
             path,
             settings,
             board,
+            voice,
             server,
             orders: sender,
         };
@@ -70,7 +74,7 @@ impl Program {
         let server = if is_served {
             None
         } else {
-            Some(serve(&new, &self.board).map_err(|_| (words.port_taken)(&new.port.to_string()))?)
+            Some(serve(&new, &self.board, &self.voice).map_err(|_| (words.port_taken)(&new.port.to_string()))?)
         };
         new.save(&self.path).map_err(|error| (words.not_saved)(&error.to_string()))?;
         if (new.records, &new.folder) != (self.settings.records, &self.settings.folder) {
@@ -85,6 +89,9 @@ impl Program {
             self.server = server;
         } else if let Some(server) = &self.server {
             server.admit(new.access());
+        }
+        if new.voice() != self.settings.voice() {
+            self.voice.follow(new.voice());
         }
         self.settings = new;
         Ok(())
@@ -134,9 +141,9 @@ fn records(settings: &Settings) -> Result<Records<File>, Target> {
         .map_err(|error| Target::Refused(error.to_string()))
 }
 
-fn serve(settings: &Settings, board: &Arc<Board>) -> io::Result<Server> {
+fn serve(settings: &Settings, board: &Arc<Board>, voice: &Arc<Voice>) -> io::Result<Server> {
     let listener = TcpListener::bind(("0.0.0.0", settings.port))?;
-    Server::start(listener, board, settings.access())
+    Server::start(listener, board, voice, settings.access())
 }
 
 // The address the PC has on its network. Nothing is sent: only the route is looked up,
@@ -153,6 +160,8 @@ mod tests {
 
     use super::*;
     use crate::language::Language;
+    use crate::voice::View;
+    use crate::voice::tests::Fake;
 
     fn free_port() -> u16 {
         TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
@@ -177,7 +186,11 @@ mod tests {
             ..Settings::load(&path, settings::random).unwrap()
         };
         first.save(&path).unwrap();
-        let (mut program, reading, problem) = Program::start(path.clone(), Arc::default()).unwrap();
+        let (mut program, reading, problem) = {
+            let board: Arc<Board> = Arc::default();
+            let voice = Voice::new(Arc::clone(&board), Box::new(Arc::new(Fake::default())), Box::new(|| {}));
+            Program::start(path.clone(), board, voice).unwrap()
+        };
         assert!(problem.is_none() && program.server.is_some(), "{problem:?}");
         assert_eq!(reading.records.target, Target::Off);
 
@@ -209,7 +222,11 @@ mod tests {
         assert!(reading.orders.try_recv().is_err());
 
         // What did not change starts no other file.
-        program.apply(Settings { asks_token: false, ..moved }).unwrap();
+        let speaking = Settings { takes_messages: true, ..moved };
+        program.apply(speaking.clone()).unwrap();
+        assert_eq!(program.voice.view(), View::Empty);
+        program.apply(Settings { asks_token: false, ..speaking }).unwrap();
+        assert_eq!(program.voice.view(), View::Off);
         assert_eq!(files(&home), 1);
         drop(reading);
         fs::remove_dir_all(home).unwrap();

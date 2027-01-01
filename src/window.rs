@@ -37,6 +37,8 @@ use crate::probe::{self, Records};
 use crate::settings::{self, Settings};
 use crate::summary::Summary;
 use crate::update::{self, Update, VERSION};
+use crate::voice::Voice;
+use crate::voice::output::Speakers;
 use crate::words::Words;
 use draw::{DETAILED, HEIGHT, MARGIN, WIDTH};
 use program::{Program, Reading};
@@ -107,7 +109,8 @@ pub fn run() {
         return complain(ptr::null_mut(), words().no_window);
     };
     let board = Arc::new(Board::default());
-    let (Reading { records, orders }, closing) = start(window, &board);
+    let voice = Voice::new(Arc::clone(&board), Box::new(Speakers), Box::new(|| {}));
+    let (Reading { records, orders }, closing) = start(window, &board, &voice);
 
     // A window handle may be used from any thread to post a message, but is not `Send`.
     let address = window as usize;
@@ -123,7 +126,7 @@ pub fn run() {
             // SAFETY: a posted message carries no pointer; a closed window only makes it fail.
             unsafe { PostMessageW(address as HWND, REFRESH, 0, 0) };
         };
-        probe::run(records, &orders, &board, words, show);
+        probe::run(records, &orders, &board, &voice, words, show);
     });
 
     // SAFETY: `message` is valid for the calls; the loop ends with the window.
@@ -143,8 +146,8 @@ pub fn run() {
 }
 
 // Without settings, the flight is still shown and recorded. The reading then ends with what is given beside it.
-fn start(window: HWND, board: &Arc<Board>) -> (Reading, Option<Sender<Records<File>>>) {
-    let started = settings::path().and_then(|path| Program::start(path, Arc::clone(board)));
+fn start(window: HWND, board: &Arc<Board>, voice: &Arc<Voice>) -> (Reading, Option<Sender<Records<File>>>) {
+    let started = settings::path().and_then(|path| Program::start(path, Arc::clone(board), Arc::clone(voice)));
     let (reading, closing, problem) = match started {
         Ok((program, reading, problem)) => {
             let Settings {

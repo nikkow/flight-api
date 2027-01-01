@@ -29,6 +29,8 @@ use crate::summary::Summary;
 #[cfg(windows)]
 use crate::values::Sample;
 use crate::values::VALUES;
+#[cfg(windows)]
+use crate::voice::Voice;
 use crate::words::Words;
 
 /// The record of a flight: a CSV file with a line per second.
@@ -146,13 +148,14 @@ fn quoted(text: &str) -> String {
 }
 
 /// Reads the simulator every second until `orders` is closed: adds a line to `records`, which an order replaces,
-/// tells `board` about the flight, and gives `show` the flight summed up, with what writes the two columns of
+/// tells `board` and `voice` about the flight, and gives `show` the flight summed up, with what writes the two columns of
 /// details when asked, in the `words` of the moment.
 #[cfg(windows)]
 pub fn run<W: Write>(
     mut records: Records<W>,
     orders: &Receiver<Records<W>>,
     board: &Board,
+    voice: &Voice,
     words: impl Fn() -> &'static Words,
     show: impl Fn(Summary, &dyn Fn() -> [Vec<Line>; 2]),
 ) {
@@ -191,6 +194,7 @@ pub fn run<W: Write>(
                 show(explain(error, words), &Default::default);
             }
         }
+        voice.refresh();
         // After a long wait for an answer, go on from now instead of catching up.
         next = (next + Duration::from_secs(1)).max(Instant::now());
         loop {

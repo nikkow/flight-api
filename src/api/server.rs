@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 
 use super::board::{Board, flight_event};
 use super::pace::Pace;
-use super::request::{Refusal, Request};
+use super::request::{Missing, Refusal, Request};
+use crate::voice::wav::{self, Unfit};
+use crate::voice::{self, Voice};
 
 /// The port, unless the settings say otherwise.
 pub const PORT: u16 = 47_800;
@@ -20,6 +22,8 @@ const MAX_CONNECTIONS: usize = 8;
 /// An event at least this often, so that a client notices a dead connection.
 const SIGN_OF_LIFE: Duration = Duration::from_secs(5);
 const TIME_TO_READ: Duration = Duration::from_secs(10);
+/// Of a voice message, in bytes.
+const MAX_MESSAGE: usize = 3_000_000;
 
 /// Who may read the flight, and how often it is sent to them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,14 +68,15 @@ impl Server {
     ///
     /// # Errors
     /// When `listener` has no address.
-    pub fn start(listener: TcpListener, board: &Arc<Board>, access: Access) -> io::Result<Self> {
+    pub fn start(listener: TcpListener, board: &Arc<Board>, voice: &Arc<Voice>, access: Access) -> io::Result<Self> {
         let server = Self {
             port: listener.local_addr()?.port(),
             door: Arc::new(Mutex::new(Door::new(access))),
             is_over: Arc::default(),
         };
-        let (board, door, is_over) = (Arc::clone(board), Arc::clone(&server.door), Arc::clone(&server.is_over));
-        thread::spawn(move || serve(&listener, &board, &door, &is_over));
+        let (board, voice) = (Arc::clone(board), Arc::clone(voice));
+        let (door, is_over) = (Arc::clone(&server.door), Arc::clone(&server.is_over));
+        thread::spawn(move || serve(&listener, &board, &voice, &door, &is_over));
         Ok(server)
     }
 
@@ -98,7 +103,7 @@ fn lock(door: &Mutex<Arc<Door>>) -> MutexGuard<'_, Arc<Door>> {
     door.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn serve(listener: &TcpListener, board: &Arc<Board>, door: &Mutex<Arc<Door>>, is_over: &AtomicBool) {
+fn serve(listener: &TcpListener, board: &Arc<Board>, voice: &Arc<Voice>, door: &Mutex<Arc<Door>>, is_over: &AtomicBool) {
     let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         if is_over.load(Ordering::Relaxed) {
@@ -115,11 +120,11 @@ fn serve(listener: &TcpListener, board: &Arc<Board>, door: &Mutex<Arc<Door>>, is
             let _ = refuse(&mut stream, "503 Service Unavailable", "too_many_clients");
             continue;
         }
-        let (board, door) = (Arc::clone(board), Arc::clone(&lock(door)));
+        let (board, voice, door) = (Arc::clone(board), Arc::clone(voice), Arc::clone(&lock(door)));
         let answering = thread::Builder::new().stack_size(256 * 1024).spawn(move || {
             let _place = place;
             // The client went away: nothing left to do.
-            let _ = answer(&mut stream, &board, &door);
+            let _ = answer(&mut stream, &board, &voice, &door);
         });
         // No thread to be had: the connection closes, the client tries again.
         drop(answering);
@@ -142,7 +147,7 @@ impl Drop for Place {
     }
 }
 
-fn answer(stream: &mut TcpStream, board: &Board, door: &Door) -> io::Result<()> {
+fn answer(stream: &mut TcpStream, board: &Board, voice: &Arc<Voice>, door: &Door) -> io::Result<()> {
     let request = match Request::read(stream) {
         Ok(request) => request,
         Err(Refusal::Silent) => return Ok(()),
@@ -157,19 +162,58 @@ fn answer(stream: &mut TcpStream, board: &Board, door: &Door) -> io::Result<()> 
         None if !request.is_local() => return refuse(stream, "403 Forbidden", "bad_host"),
         _ => {}
     }
-    let known = ["/v1/flight", "/v1/flight/track", "/v1/events"].contains(&request.path.as_str());
-    if known && request.method != "GET" {
-        return refuse(stream, "405 Method Not Allowed\r\nAllow: GET", "bad_method");
-    }
-    match request.path.as_str() {
-        "/v1/flight" => send(stream, "200 OK", &json!({ "flight": board.flight() })),
-        "/v1/flight/track" => match board.track() {
+    match (request.path.as_str(), request.method.as_str()) {
+        ("/v1/messages", "GET") => send(stream, "200 OK", &voice.ready()),
+        ("/v1/messages", "POST") => receive(stream, request, voice),
+        ("/v1/messages", _) => refuse(stream, "405 Method Not Allowed\r\nAllow: GET, POST", "bad_method"),
+        ("/v1/flight" | "/v1/flight/track" | "/v1/events", method) if method != "GET" => refuse(stream, "405 Method Not Allowed\r\nAllow: GET", "bad_method"),
+        ("/v1/flight", _) => send(stream, "200 OK", &json!({ "flight": board.flight() })),
+        ("/v1/flight/track", _) => match board.track() {
             Value::Null => refuse(stream, "404 Not Found", "no_flight"),
             track => send(stream, "200 OK", &track),
         },
-        "/v1/events" => stream_events(stream, board, door),
+        ("/v1/events", _) => stream_events(stream, board, door),
         _ => refuse(stream, "404 Not Found", "not_found"),
     }
+}
+
+// What can be refused is refused before the message is sent whole.
+fn receive(stream: &mut TcpStream, request: Request, voice: &Arc<Voice>) -> io::Result<()> {
+    if let Err(refusal) = voice.check() {
+        return refuse_message(stream, refusal);
+    }
+    let length = match request.length {
+        None => return refuse(stream, "411 Length Required", "no_length"),
+        Some(length) if length > MAX_MESSAGE => return refuse(stream, "413 Content Too Large", "message_too_long"),
+        Some(length) => length,
+    };
+    if request.waits {
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+    }
+    let body = match request.body(stream, length) {
+        Ok(body) => body,
+        Err(Missing::Cut) => return refuse(stream, "400 Bad Request", "bad_request"),
+        Err(Missing::TooSlow) => return refuse(stream, "408 Request Timeout", "too_slow"),
+    };
+    let sound = match wav::parse(&body) {
+        Ok(sound) => sound,
+        Err(Unfit::Kind) => return refuse(stream, "415 Unsupported Media Type", "bad_audio"),
+        Err(Unfit::TooLong) => return refuse(stream, "413 Content Too Large", "message_too_long"),
+    };
+    drop(body);
+    match voice.receive(sound) {
+        Ok(id) => send(stream, "202 Accepted", &json!({ "id": id })),
+        Err(refusal) => refuse_message(stream, refusal),
+    }
+}
+
+fn refuse_message(stream: &mut TcpStream, refusal: voice::Refusal) -> io::Result<()> {
+    let status = match refusal {
+        voice::Refusal::Off => "403 Forbidden",
+        voice::Refusal::NoFlight | voice::Refusal::Busy => "409 Conflict",
+        voice::Refusal::NoOutput => "503 Service Unavailable",
+    };
+    refuse(stream, status, refusal.name())
 }
 
 fn stream_events(stream: &mut TcpStream, board: &Board, door: &Door) -> io::Result<()> {
@@ -207,8 +251,9 @@ fn send(stream: &mut TcpStream, status: &str, body: &Value) -> io::Result<()> {
     stream.shutdown(Shutdown::Write)?;
     // Closing with bytes left unread would make the client lose the answer.
     stream.set_read_timeout(Some(Duration::from_millis(200)))?;
-    let deadline = Instant::now() + Duration::from_millis(400);
-    let mut rest = [0; 1024];
+    // A refused message may still be on its way.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut rest = [0; 8 * 1024];
     while Instant::now() < deadline && matches!(stream.read(&mut rest), Ok(count) if count > 0) {}
     Ok(())
 }
@@ -224,9 +269,8 @@ mod tests {
     use std::net::SocketAddr;
 
     use super::*;
-    use crate::live::Live;
-    use crate::reading::tests::parked;
-    use crate::track::Change;
+    use crate::voice::tests::{Fake, choices, fly, land};
+    use crate::voice::wav::tests::file;
 
     const TOKEN: &str = "0123456789abcdef";
 
@@ -234,6 +278,7 @@ mod tests {
         server: Server,
         address: SocketAddr,
         board: Arc<Board>,
+        voice: Arc<Voice>,
     }
 
     impl Running {
@@ -245,14 +290,26 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let address = listener.local_addr().unwrap();
             let board = Arc::new(Board::default());
-            let server = Server::start(listener, &board, access).unwrap();
-            Self { server, address, board }
+            let voice = Voice::new(Arc::clone(&board), Box::new(Arc::new(Fake::default())), Box::new(|| {}));
+            let server = Server::start(listener, &board, &voice, access).unwrap();
+            Self { server, address, board, voice }
         }
 
         fn fly(&self) {
-            let mut live = Live::default();
-            let change = live.observe(0, Some(&parked()), None);
-            self.board.publish(&live, change);
+            fly(&self.board);
+        }
+
+        fn post(&self, headers: &str, body: &[u8]) -> (String, String) {
+            let mut stream = self.send(&get("/v1/messages").replace("GET", "POST").replace("\r\n\r\n", &format!("\r\n{headers}\r\n")));
+            stream.write_all(body).unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+            (head[9..12].to_owned(), body.to_owned())
+        }
+
+        fn say(&self, message: &[u8]) -> (String, String) {
+            self.post(&format!("Content-Length: {}\r\n", message.len()), message)
         }
 
         fn send(&self, request: &str) -> TcpStream {
@@ -353,6 +410,58 @@ mod tests {
     }
 
     #[test]
+    fn takes_a_voice_message() {
+        let server = Running::new();
+        let message = file(16_000, 1, &[500; 16_000]);
+        assert_eq!(server.say(&message), answer("403", "{\"error\":\"messages_off\"}"));
+        server.voice.follow(choices());
+        assert_eq!(server.say(&message), answer("409", "{\"error\":\"no_flight\"}"));
+        server.fly();
+        assert_eq!(server.get("/v1/messages"), answer("200", "{\"ready\":true,\"reason\":null}"));
+        let (status, body) = server.say(&message);
+        assert!(status == "202" && body.starts_with("{\"id\":\"m-2"), "{status} {body}");
+        assert_eq!(server.say(&message), answer("409", "{\"error\":\"busy\"}"));
+        assert_eq!(server.get("/v1/messages"), answer("200", "{\"ready\":false,\"reason\":\"busy\"}"));
+        server.voice.stop();
+    }
+
+    #[test]
+    fn says_what_is_wrong_with_a_message() {
+        let server = Running::new();
+        server.voice.follow(choices());
+        server.fly();
+        let post = |headers: &str| server.post(headers, b"");
+        assert_eq!(post(""), answer("411", "{\"error\":\"no_length\"}"));
+        assert_eq!(post("Content-Length: 3000001\r\n"), answer("413", "{\"error\":\"message_too_long\"}"));
+        assert_eq!(server.say(&file(8_000, 1, &vec![0; 240_001])).0, "413");
+        assert_eq!(server.say(b"ID3"), answer("415", "{\"error\":\"bad_audio\"}"));
+        assert_eq!(server.say(&[]).0, "415");
+        let stream = server.send(
+            &get("/v1/messages")
+                .replace("GET", "POST")
+                .replace("\r\n\r\n", "\r\nContent-Length: 9\r\n\r\nRIFF"),
+        );
+        stream.shutdown(Shutdown::Write).unwrap();
+        let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+        assert_eq!(lines.next().unwrap(), "HTTP/1.1 400 Bad Request");
+        assert_eq!(server.ask(&get("/v1/messages").replace("GET", "PUT")).0, "405");
+    }
+
+    #[test]
+    fn tells_a_client_that_waits_to_send_its_message() {
+        let server = Running::new();
+        server.voice.follow(choices());
+        server.fly();
+        let message = file(16_000, 1, &[500; 100]);
+        let headers = format!("\r\nContent-Length: {}\r\nExpect: 100-continue\r\n\r\n", message.len());
+        let mut stream = server.send(&get("/v1/messages").replace("GET", "POST").replace("\r\n\r\n", &headers));
+        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map(Result::unwrap);
+        assert_eq!(lines.next().unwrap(), "HTTP/1.1 100 Continue");
+        stream.write_all(&message).unwrap();
+        assert_eq!(lines.nth(1).unwrap(), "HTTP/1.1 202 Accepted");
+    }
+
+    #[test]
     fn streams_the_events() {
         let server = Running::new();
         let mut lines = BufReader::new(server.send(&get("/v1/events"))).lines().map(Result::unwrap);
@@ -363,7 +472,7 @@ mod tests {
         server.fly();
         assert!(next("data").contains("\"phase\":\"gate\""));
         assert!(next("data").contains("\"track\":[]"));
-        server.board.publish(&Live::default(), Change::None);
+        land(&server.board);
         assert_eq!(next("data"), "data: {\"flight\":null}");
         // Nothing new: the sign of life.
         assert_eq!(next("data"), "data: {\"flight\":null}");
