@@ -194,16 +194,16 @@ PC ab. Anfangs ist das aus: Schalten Sie es in den [Einstellungen](settings.md#n
 Audioausgabe und Lautstärke wählen.
 
 ```
-curl.exe -H "Authorization: Bearer IHR_TOKEN" --data-binary "@message.wav" http://192.168.1.50:47800/v1/messages
+curl.exe -H "Authorization: Bearer IHR_TOKEN" --data-binary "@message.mp3" http://192.168.1.50:47800/v1/messages
 ```
 
 ```json
 { "id": "m-20270101-143205-1" }
 ```
 
-Gesendet wird eine WAV-Datei:
+Gesendet wird eine MP3-Datei oder eine WAV-Datei (PCM, 16 Bit), egal wie sie heißt:
 
-- PCM, 16 Bit, mono, 8 bis 48 kHz;
+- mono oder stereo, 8 bis 48 kHz; Stereo wird in Mono abgespielt;
 - höchstens 30 Sekunden und 3 MB;
 - in höchstens 10 Sekunden gesendet, mit ihrer Größe in einem Header `Content-Length`. `curl` und die meisten Bibliotheken fügen
   ihn selbst hinzu.
@@ -252,7 +252,7 @@ Wenn etwas nicht stimmt, hat die Antwort einen Status ab 400 und nennt den Grund
 | 409 | `busy` | eine Nachricht wird schon abgespielt |
 | 411 | `no_length` | der Header `Content-Length` fehlt |
 | 413 | `message_too_long` | die Nachricht ist länger als 30 Sekunden oder größer als 3 MB |
-| 415 | `bad_audio` | die Nachricht ist keine WAV-Datei der [erwarteten Art](#audionachrichten) |
+| 415 | `bad_audio` | die Nachricht ist weder eine MP3- noch eine WAV-Datei der [erwarteten Art](#audionachrichten) |
 | 431 | `too_long` | die Header der Anfrage sind zu lang |
 | 503 | `no_output` | die für Nachrichten gewählte Ausgabe ist nicht angeschlossen |
 | 503 | `too_many_clients` | 8 Verbindungen sind schon offen: Schließen Sie eine |

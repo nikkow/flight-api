@@ -194,16 +194,16 @@ PC après un bip. C'est désactivé au départ : activez-le dans les [réglages]
 bip, la sortie audio et le volume.
 
 ```
-curl.exe -H "Authorization: Bearer VOTRE_JETON" --data-binary "@message.wav" http://192.168.1.50:47800/v1/messages
+curl.exe -H "Authorization: Bearer VOTRE_JETON" --data-binary "@message.mp3" http://192.168.1.50:47800/v1/messages
 ```
 
 ```json
 { "id": "m-20270101-143205-1" }
 ```
 
-Ce que vous envoyez est un fichier WAV :
+Ce que vous envoyez est un fichier MP3, ou un fichier WAV (PCM, 16 bits), quel que soit son nom :
 
-- PCM, 16 bits, mono, de 8 à 48 kHz ;
+- mono ou stéréo, de 8 à 48 kHz ; la stéréo est jouée en mono ;
 - 30 secondes et 3 Mo au plus ;
 - envoyé en 10 secondes au plus, avec sa taille dans un en-tête `Content-Length`. `curl` et la plupart des bibliothèques
   l'ajoutent d'eux-mêmes.
@@ -252,7 +252,7 @@ Quand quelque chose ne va pas, la réponse porte un code de 400 ou plus, et dit 
 | 409 | `busy` | un message est déjà en cours |
 | 411 | `no_length` | l'en-tête `Content-Length` manque |
 | 413 | `message_too_long` | le message dépasse 30 secondes ou 3 Mo |
-| 415 | `bad_audio` | le message n'est pas un fichier WAV du [type attendu](#messages-audio) |
+| 415 | `bad_audio` | le message n'est ni un MP3 ni un WAV du [type attendu](#messages-audio) |
 | 431 | `too_long` | les en-têtes de la requête sont trop longs |
 | 503 | `no_output` | la sortie choisie pour les messages est débranchée |
 | 503 | `too_many_clients` | 8 connexions sont déjà ouvertes : fermez-en une |
