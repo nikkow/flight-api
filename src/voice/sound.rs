@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use super::wav;
+use super::{mp3, wav};
 
 pub const MAX_LENGTH: Duration = Duration::from_secs(30);
 const RATES: RangeInclusive<u32> = 8_000..=48_000;
@@ -25,17 +25,18 @@ impl Sound {
 /// Why a file cannot be played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unfit {
-    /// Not a WAV, or another kind.
+    /// Neither an MP3 nor a WAV of the kind asked for.
     Kind,
     TooLong,
 }
 
-/// Reads the sound in `file`.
+/// Reads the sound in `file`, whatever its name says.
 ///
 /// # Errors
-/// When it is not the kind asked for, or lasts more than [`MAX_LENGTH`].
+/// When it is not of a kind asked for, or lasts more than [`MAX_LENGTH`].
 pub fn parse(file: &[u8]) -> Result<Sound, Unfit> {
-    let sound = wav::read(file)
+    let sound = if file.starts_with(b"RIFF") { wav::read(file) } else { mp3::read(file) };
+    let sound = sound
         .filter(|sound| RATES.contains(&sound.rate) && !sound.samples.is_empty())
         .ok_or(Unfit::Kind)?;
     if sound.length() > MAX_LENGTH { Err(Unfit::TooLong) } else { Ok(sound) }

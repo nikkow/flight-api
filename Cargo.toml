@@ -43,6 +43,8 @@ strip = true
 
 [dependencies]
 httparse = "1.10.1"
+symphonia-bundle-mp3 = { version = "0.6.1", default-features = false, features = ["mp3"] }
+symphonia-core = "0.6.1"
 serde_json = "1.0.158"
 
 [build-dependencies]
