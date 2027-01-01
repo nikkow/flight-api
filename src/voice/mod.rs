@@ -4,6 +4,7 @@ pub mod chime;
 pub mod level;
 #[cfg(windows)]
 pub mod output;
+pub mod sound;
 pub mod wav;
 
 use std::io;
@@ -18,7 +19,7 @@ use serde_json::{Value, json};
 use crate::api::board::Board;
 use crate::clock::{Utc, local_time};
 use chime::Chime;
-use wav::Sound;
+use sound::Sound;
 
 /// How often to look whether the output is still plugged in.
 const LOOK_EVERY: Duration = Duration::from_secs(5);

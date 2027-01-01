@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::board::{Board, flight_event};
 use super::pace::Pace;
 use super::request::{Missing, Refusal, Request};
-use crate::voice::wav::{self, Unfit};
+use crate::voice::sound::{self, Unfit};
 use crate::voice::{self, Voice};
 
 /// The port, unless the settings say otherwise.
@@ -195,7 +195,7 @@ fn receive(stream: &mut TcpStream, request: Request, voice: &Arc<Voice>) -> io::
         Err(Missing::Cut) => return refuse(stream, "400 Bad Request", "bad_request"),
         Err(Missing::TooSlow) => return refuse(stream, "408 Request Timeout", "too_slow"),
     };
-    let sound = match wav::parse(&body) {
+    let sound = match sound::parse(&body) {
         Ok(sound) => sound,
         Err(Unfit::Kind) => return refuse(stream, "415 Unsupported Media Type", "bad_audio"),
         Err(Unfit::TooLong) => return refuse(stream, "413 Content Too Large", "message_too_long"),
