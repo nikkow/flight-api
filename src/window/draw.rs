@@ -3,11 +3,11 @@
 use std::ptr;
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_PATH_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED, ETO_OPAQUE,
-    EndPaint, ExtTextOutW, FillRect, GetStockObject, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode, SetDCBrushColor, SetTextAlign, SetTextColor,
-    TA_LEFT, TA_RIGHT, TRANSPARENT,
+    BeginPaint, CreateFontW, DC_BRUSH, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_PATH_ELLIPSIS, DT_SINGLELINE, DT_VCENTER, DrawTextW, ETO_CLIPPED,
+    ETO_OPAQUE, EndPaint, ExtTextOutW, FillRect, GetStockObject, GetTextExtentPoint32W, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode,
+    SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT, TA_RIGHT, TRANSPARENT,
 };
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
@@ -49,6 +49,10 @@ pub const HIDE: &str = "\u{ed1a}";
 pub const RENEW: &str = "\u{e72c}";
 pub const PLAY: &str = "\u{e768}";
 pub const STOP: &str = "\u{e71a}";
+pub const SPEAKER: &str = "\u{e767}";
+pub const HEADSET: &str = "\u{e7f6}";
+pub const DISC: &str = "\u{e91f}";
+const OPEN: &str = "\u{e70d}";
 
 /// The colour of the title bar.
 pub static TITLE_BAR: COLORREF = NIGHT;
@@ -64,6 +68,7 @@ pub struct Fonts {
     pub small: usize,
     pub code: usize,
     pub icons: usize,
+    pub small_icons: usize,
 }
 
 pub fn fonts() -> &'static Fonts {
@@ -74,6 +79,7 @@ pub fn fonts() -> &'static Fonts {
         small: font(12, 400, "Segoe UI"),
         code: font(13, 400, "Consolas"),
         icons: font(15, 400, "Segoe MDL2 Assets"),
+        small_icons: font(10, 400, "Segoe MDL2 Assets"),
     })
 }
 
@@ -212,6 +218,38 @@ pub fn main_button(item: &DRAWITEMSTRUCT, text: &str) {
     face(item, fonts().text, text, true);
 }
 
+/// Draws the name of a part of the settings, underlined when it is the one shown.
+pub fn tab(item: &DRAWITEMSTRUCT, text: &str, is_shown: bool) {
+    let is_lit = item.itemState & (ODS_SELECTED | ODS_FOCUS) != 0;
+    let line = RECT {
+        top: item.rcItem.bottom - scaled(3),
+        ..item.rcItem
+    };
+    let above = RECT {
+        bottom: line.top,
+        ..item.rcItem
+    };
+    // SAFETY: `item` is the one Windows gave.
+    unsafe { row(item.hDC, fonts().text, if is_shown || is_lit { IVORY } else { DIM }, above, text, false) };
+    let under = RECT {
+        right: line.left + width(item.hDC, text),
+        ..line
+    };
+    fill(item.hDC, line, NIGHT);
+    if is_shown {
+        fill(item.hDC, under, AMBER);
+    }
+}
+
+// In the font last used.
+fn width(dc: HDC, text: &str) -> i32 {
+    let text: Vec<u16> = text.encode_utf16().collect();
+    let mut size = SIZE { cx: 0, cy: 0 };
+    // SAFETY: `dc` is valid while painting, and the length given is the text's.
+    unsafe { GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut size) };
+    size.cx
+}
+
 // What is left of a place once it has a thin edge.
 fn within_edge(place: RECT) -> RECT {
     let edge = scaled(1);
@@ -221,6 +259,48 @@ fn within_edge(place: RECT) -> RECT {
         right: place.right - edge,
         bottom: place.bottom - edge,
     }
+}
+
+/// Draws a button that opens a list, with what is chosen in it.
+pub fn picker(item: &DRAWITEMSTRUCT, icon: Option<&str>, text: &str, is_wrong: bool) {
+    let has = |state| item.itemState & state != 0;
+    let RECT { left, right, .. } = item.rcItem;
+    let color = match is_wrong {
+        _ if has(ODS_DISABLED) => FAINT,
+        true => AMBER,
+        false => IVORY,
+    };
+    let is_lit = has(ODS_SELECTED | ODS_FOCUS);
+    fill(item.hDC, item.rcItem, if is_wrong { AMBER } else { PANEL });
+    let inside = if is_wrong { within_edge(item.rcItem) } else { item.rcItem };
+    fill(item.hDC, inside, if is_lit { LINE } else { PANEL });
+    let end = right - scaled(32);
+    if let Some(icon) = icon {
+        let place = RECT {
+            right: left + scaled(36),
+            ..item.rcItem
+        };
+        centered(item.hDC, fonts().icons, color, place, icon);
+    }
+    let place = RECT {
+        left: left + scaled(if icon.is_some() { 38 } else { 12 }),
+        right: end,
+        ..item.rcItem
+    };
+    write_over(item.hDC, fonts().text, color, place, text, DT_END_ELLIPSIS);
+    centered(item.hDC, fonts().small_icons, color, RECT { left: end, ..item.rcItem }, OPEN);
+}
+
+/// Draws a line of an open list.
+pub fn listed(item: &DRAWITEMSTRUCT, text: &str, is_chosen: bool) {
+    let is_lit = item.itemState & ODS_SELECTED != 0;
+    fill(item.hDC, item.rcItem, if is_lit { LINE } else { PANEL });
+    let place = RECT {
+        left: item.rcItem.left + scaled(12),
+        right: item.rcItem.right - scaled(12),
+        ..item.rcItem
+    };
+    write_over(item.hDC, fonts().text, if is_chosen { AMBER } else { IVORY }, place, text, DT_END_ELLIPSIS);
 }
 
 /// What the window says of the messages.
@@ -387,7 +467,7 @@ fn write_over(dc: HDC, font: usize, color: COLORREF, mut area: RECT, text: &str,
         SetTextAlign(dc, TA_LEFT);
         SetTextColor(dc, color);
         #[cfg(test)]
-        if how & (DT_PATH_ELLIPSIS) == 0 {
+        if how & (DT_PATH_ELLIPSIS | DT_END_ELLIPSIS) == 0 {
             super::tests::measure(dc, &text[..text.len() - 1], area.right - area.left);
         }
         DrawTextW(dc, text.as_ptr(), -1, &mut area, how | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);

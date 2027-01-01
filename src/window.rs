@@ -1,6 +1,7 @@
 //! The program's window: the flight in a few lines, drawn again only when one of them changes.
 
 mod draw;
+mod picker;
 mod preferences;
 mod program;
 #[cfg(test)]
@@ -39,7 +40,7 @@ use crate::settings::{self, Settings};
 use crate::summary::Summary;
 use crate::update::{self, Update, VERSION};
 use crate::voice::output::Speakers;
-use crate::voice::{View, Voice};
+use crate::voice::{Choices, View, Voice};
 use crate::words::Words;
 use draw::{DETAILED, HEIGHT, MARGIN, WIDTH};
 use program::{Program, Reading};
@@ -240,6 +241,15 @@ fn show_message(window: HWND, view: View) {
 fn name_message(window: HWND) {
     // SAFETY: `window` is open, and the text ends with a zero.
     unsafe { SetWindowTextW(GetDlgItem(window, MESSAGE_ID), wide(draw::told(VIEW.get(), words())).as_ptr()) };
+}
+
+/// Plays the chime as `choices` say.
+fn try_chime(choices: Choices) {
+    MESSAGES.with_borrow(|voice| {
+        if let Some(voice) = voice {
+            voice.try_out(choices);
+        }
+    });
 }
 
 fn press_message() {
