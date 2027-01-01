@@ -88,6 +88,25 @@ fn wait_for_corner(window: HWND) {
     panic!("the window stays black where it grew");
 }
 
+/// Waits until the arrow is as in `before`. Asks for no drawing: the program does.
+fn wait_for_arrow(window: HWND, before: &(i32, i32, Vec<u8>)) {
+    let arrow = |(width, _, pixels): &(i32, i32, Vec<u8>)| {
+        // Beside the aircraft, under the title bar and inside the frame.
+        let (left, top, side) = (width - draw::scaled(60), draw::scaled(165), draw::scaled(30));
+        let rows = (top..top + side).map(|y| ((y * width + left) * 4) as usize);
+        rows.flat_map(|start| pixels[start..start + (side * 4) as usize].to_vec()).collect::<Vec<u8>>()
+    };
+    for _ in 0..100 {
+        pump();
+        if arrow(&picture(window)) == arrow(before) {
+            return;
+        }
+        // SAFETY: no precondition.
+        unsafe { DwmFlush() };
+    }
+    panic!("the arrow stays as it was with the details");
+}
+
 fn save(path: &Path, (width, height, pixels): &(i32, i32, Vec<u8>)) {
     let mut file = b"BM".to_vec();
     file.extend((54 + pixels.len() as u32).to_le_bytes());
@@ -280,11 +299,8 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
     assert!(large.0 > small.0 && large.1 > small.1);
     toggle_details(window);
     screen().columns = Default::default();
-    let closed = see("update");
-    assert_eq!(closed.0, small.0);
-    // Under the title bar, the flight and its arrow are as before the details.
-    let above = (small.0 * draw::scaled(draw::FLIGHT_HEIGHT + 30) * 4) as usize;
-    assert!(closed.2[..above] == small.2[..above]);
+    wait_for_arrow(window, &small);
+    assert_eq!(see("update").0, small.0);
     preferences::tests::walk_through(window, camera);
 }
 
