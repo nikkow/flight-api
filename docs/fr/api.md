@@ -3,17 +3,18 @@
 Voici la liste complète de ce que votre application peut demander, et de ce qu'elle reçoit. Si vous n'avez jamais utilisé
 d'API, commencez par les [premiers pas](start.md).
 
-Il existe trois adresses, à ajouter à celle affichée dans la fenêtre :
+Il existe quatre adresses, à ajouter à celle affichée dans la fenêtre :
 
 | Adresse | Ce qu'elle donne |
 |---|---|
 | `/v1/flight` | le vol à cet instant : position, phase, avion, aéroports, temps restant |
 | `/v1/flight/track` | le trajet parcouru et le reste du plan de vol, pour les dessiner sur une carte |
 | `/v1/events` | les deux mêmes, envoyés à mesure qu'ils changent |
+| `/v1/messages` | fait entendre un message vocal dans le cockpit |
 
 Pour afficher le vol de temps en temps, demandez `/v1/flight`. Pour le suivre en direct, utilisez `/v1/events`.
 
-FlightDeck Link ne fait que lire : rien ici ne peut agir sur le simulateur.
+Rien ici ne peut agir sur le simulateur : le vol est seulement lu, et un message seulement entendu.
 
 ## Accès
 
@@ -163,13 +164,15 @@ with urllib.request.urlopen(question, timeout=15) as news:
             print(flight["phase"] if flight else "Aucun vol")
 ```
 
-Il existe trois événements :
+Il existe cinq événements :
 
 | Événement | Ce qu'il contient | Ce qu'il faut en faire |
 |---|---|---|
 | `flight` | la même chose que `/v1/flight` | remplacer le vol affiché |
 | `track` | la même chose que `/v1/flight/track` | remplacer tout le trajet affiché |
 | `point` | un nouveau point du trajet | l'ajouter à la fin de `track` |
+| `messages` | la même chose que `/v1/messages` | montrer si un message peut être envoyé |
+| `message` | comment un [message vocal](#messages-vocaux) s'est terminé | le dire à la personne qui l'a envoyé |
 
 Vous recevez l'état complet à la connexion. En vol, les nouvelles arrivent ensuite toutes les secondes, ou au rythme choisi dans
 les réglages. Le reste du temps, `flight` arrive au moins toutes les 5 secondes, même si rien ne change, pour montrer que la
@@ -184,19 +187,74 @@ Trois règles rendent une application fiable :
 
 Changer le jeton, le port ou le rythme dans les réglages ferme aussi la connexion.
 
+## Messages vocaux
+
+Votre application peut parler dans le cockpit : elle envoie un court enregistrement, et FlightDeck Link le fait entendre sur le
+PC après un bip. C'est désactivé au départ : activez-le dans les [réglages](settings.md#messages), où se choisissent aussi le
+bip, la sortie audio et le volume.
+
+```
+curl.exe -H "Authorization: Bearer VOTRE_JETON" --data-binary "@message.wav" http://192.168.1.50:47800/v1/messages
+```
+
+```json
+{ "id": "m-20270101-143205-1" }
+```
+
+Ce que vous envoyez est un fichier WAV :
+
+- PCM, 16 bits, mono, de 8 à 48 kHz ;
+- 30 secondes et 3 Mo au plus ;
+- envoyé en 10 secondes au plus, avec sa taille dans un en-tête `Content-Length`. `curl` et la plupart des bibliothèques
+  l'ajoutent d'eux-mêmes.
+
+La réponse porte le code 202, et arrive quand le message commence. Un message refusé n'est pas gardé pour plus tard :
+renvoyez-le s'il a encore un intérêt.
+
+Pour savoir d'avance si un message serait accepté, interrogez la même adresse sans rien envoyer :
+
+```json
+{ "ready": false, "reason": "no_flight" }
+```
+
+`reason` vaut `null` quand `ready` vaut `true`. Sinon, c'est `messages_off`, `no_flight`, `no_output` ou `busy`, expliqués avec
+les [erreurs](#erreurs). L'événement `messages` annonce chaque changement.
+
+Quand le message se termine, l'événement `message` dit comment :
+
+```
+event: message
+data: {"id":"m-20270101-143205-1","reason":null,"status":"played"}
+```
+
+`status` vaut `played` (entendu) ou `failed` (échoué). En cas d'échec, `reason` vaut `no_output` si la sortie a été débranchée
+entre-temps, ou `stopped` si le message a été arrêté depuis le PC. Réécouter un message depuis la fenêtre n'envoie aucun
+événement.
+
+Rien n'est écrit sur le disque. Le dernier message reste en mémoire, pour être réécouté, jusqu'au suivant, à la fin du vol ou à
+la fermeture du programme.
+
 ## Erreurs
 
-Quand quelque chose ne va pas, la réponse porte un code autre que 200, et dit pourquoi : `{"error": "bad_token"}`.
+Quand quelque chose ne va pas, la réponse porte un code de 400 ou plus, et dit pourquoi : `{"error": "bad_token"}`.
 
 | Code | Erreur | Ce qu'elle signifie |
 |---|---|---|
-| 400 | `bad_request` | la requête n'est pas écrite comme le veut HTTP |
+| 400 | `bad_request` | la requête n'est pas écrite comme le veut HTTP, ou le message est incomplet |
 | 401 | `bad_token` | le jeton manque ou est faux : copiez-le de nouveau depuis les réglages |
 | 403 | `bad_host` | sans jeton, l'API doit être appelée par son adresse IP ou un nom local : voir [Accès](#accès) |
+| 403 | `messages_off` | les messages vocaux sont désactivés dans les réglages |
 | 404 | `no_flight` | il n'y a pas de trajet à donner hors d'un vol |
 | 404 | `not_found` | cette adresse n'existe pas : vérifiez son orthographe |
-| 405 | `bad_method` | seules les requêtes GET reçoivent une réponse |
+| 405 | `bad_method` | cette adresse ne répond qu'aux requêtes GET, et POST pour `/v1/messages` |
+| 408 | `too_slow` | le message a mis plus de 10 secondes à arriver |
+| 409 | `no_flight` | les messages ne sont entendus que pendant un vol |
+| 409 | `busy` | un message est déjà en cours |
+| 411 | `no_length` | l'en-tête `Content-Length` manque |
+| 413 | `message_too_long` | le message dépasse 30 secondes ou 3 Mo |
+| 415 | `bad_audio` | le message n'est pas un fichier WAV du [type attendu](#messages-vocaux) |
 | 431 | `too_long` | les en-têtes de la requête sont trop longs |
+| 503 | `no_output` | la sortie choisie pour les messages est débranchée |
 | 503 | `too_many_clients` | 8 connexions sont déjà ouvertes : fermez-en une |
 
 ## Évolutions
@@ -221,4 +279,4 @@ Dans PowerShell, sous Windows :
 $env:FLIGHTDECK_TOKEN="test"; cargo run --example replay -- vol-20261231-110312.csv 10
 ```
 
-Le jeton est alors `test`, et `10` rejoue le vol dix fois plus vite.
+Le jeton est alors `test`, et `10` rejoue le vol dix fois plus vite. Les messages vocaux y sont acceptés, mais pas entendus.

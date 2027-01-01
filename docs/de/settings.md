@@ -1,7 +1,8 @@
 # Einstellungen
 
 Klicken Sie im Fenster von FlightDeck Link auf „Einstellungen“. Ihre Auswahl wird übernommen, wenn Sie auf „Speichern“ klicken,
-und gilt sofort: Sie müssen nichts neu starten.
+und gilt sofort: Sie müssen nichts neu starten. Die Sprachnachrichten haben einen eigenen Reiter,
+[Nachrichten](#nachrichten). Alles andere steht unter „Allgemein“.
 
 Sie können alles so lassen, wie es ist. Das ist anfangs für Sie eingestellt:
 
@@ -14,6 +15,7 @@ Sie können alles so lassen, wie es ist. Das ist anfangs für Sie eingestellt:
 | Beim Start prüfen | ein |
 | Auch Vorabversionen erhalten | aus |
 | Sprache | die von Windows |
+| Sprachnachrichten während eines Fluges annehmen | aus |
 
 ## Zugriff
 
@@ -61,6 +63,25 @@ Bevorzugen Sie für einen wichtigen Flug eine stabile Version.
 
 Das Fenster gibt es auf Deutsch, Englisch und Französisch. Anfangs folgt es Windows, oder ist auf Englisch, wenn Windows eine
 andere Sprache hat. Was Ihre Apps erhalten, ändert sich mit der Sprache nicht.
+
+## Nachrichten
+
+**Während eines Fluges annehmen.** Ihre Apps können eine kurze Sprachnachricht senden, die während eines Fluges auf diesem PC zu
+hören ist. Dafür ist das Token nötig: Ohne es könnte jeder in Ihrem Netzwerk in Ihrem Cockpit sprechen. Schalten Sie das Token
+aus, sind auch die Nachrichten aus.
+
+**Signalton.** Was kurz vor einer Nachricht zu hören ist: nichts, ein Ton, zwei, oder eine kurze Melodie. Die Schaltfläche daneben
+spielt ihn über die Ausgabe und in der Lautstärke ab, die Sie gewählt haben.
+
+**Audioausgabe.** Das Headset oder die Lautsprecher, wo die Nachrichten zu hören sind. Anfangs ist es die Ausgabe, die Windows
+verwendet. Ist die gewählte nicht angeschlossen, erscheint sie in Orange, und Nachrichten werden abgelehnt, bis sie wieder da
+ist: Sie werden nie woanders abgespielt.
+
+**Lautstärke.** Nur die des Signaltons und der Nachrichten. Leise und laute Aufnahmen werden zuerst auf etwa dasselbe Niveau
+gebracht.
+
+Im Hauptfenster zeigt eine Zeile, ob eine Nachricht läuft. Sie können sie dort stoppen und danach die letzte bis zum Ende des
+Fluges wiederholen.
 
 ## Wenn die Einstellungen unlesbar sind
 
