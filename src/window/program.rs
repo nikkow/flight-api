@@ -97,13 +97,16 @@ impl Program {
         Ok(())
     }
 
-    /// Where the clients find the flight, or why they cannot.
-    pub fn address(&self) -> String {
+    /// Where the clients find the flight.
+    ///
+    /// # Errors
+    /// Why they cannot, in the words of the window.
+    pub fn address(&self) -> Result<String, String> {
         let (port, words) = (self.settings.port, self.words());
         match local_address() {
-            _ if self.server.is_none() => (words.api_port_taken)(&port.to_string()),
-            Some(address) => format!("http://{address}:{port}"),
-            None => (words.off_network)(&port.to_string()),
+            _ if self.server.is_none() => Err((words.api_port_taken)(&port.to_string())),
+            Some(address) => Ok(format!("http://{address}:{port}")),
+            None => Err((words.off_network)(&port.to_string())),
         }
     }
 }

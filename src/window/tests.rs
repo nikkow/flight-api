@@ -1,6 +1,7 @@
 //! Opens the real window. With `FLIGHTDECK_CAPTURES` set to a folder, keeps a picture of each state in it, by language.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use windows_sys::Win32::Foundation::SIZE;
@@ -155,11 +156,17 @@ pub fn measure(dc: HDC, text: &[u16], width: i32) {
 }
 
 /// Keeps the pictures, when asked to.
+#[derive(Clone)]
 pub struct Camera(Option<PathBuf>);
 
 impl Camera {
     pub fn see(&self, window: HWND, name: &str) -> (i32, i32, Vec<u8>) {
         pump();
+        self.take(window, name)
+    }
+
+    /// The same, while something else already handles the messages.
+    pub fn take(&self, window: HWND, name: &str) -> (i32, i32, Vec<u8>) {
         let picture = picture(window);
         if let Some(folder) = &self.0 {
             save(&folder.join(format!("{name}.bmp")), &picture);
@@ -177,7 +184,7 @@ fn draws_every_state_in_every_language() {
         if let Some(folder) = &folder {
             fs::create_dir_all(folder).unwrap();
         }
-        ADDRESS.set("http://192.168.1.50:47800".to_owned());
+        show_address(window, Ok("http://192.168.1.50:47800".to_owned()));
         speak(window, language);
         draws_every_state(window, &Camera(folder), words());
     }
@@ -213,13 +220,31 @@ fn draws_every_state(window: HWND, camera: &Camera, words: &'static Words) {
         assert!(!has_amber(&see("waiting")));
     }
     for port_problem in [words.api_port_taken, words.off_network] {
-        ADDRESS.set(port_problem("47800"));
+        show_address(window, Err(port_problem("47800")));
         refresh_all(window);
     }
-    ADDRESS.set("http://192.168.1.50:47800".to_owned());
-    refresh_all(window);
+    see("no-address");
+    for address in ["http://192.168.100.150:47800", "http://192.168.1.50:47800"] {
+        show_address(window, Ok(address.to_owned()));
+        refresh_all(window);
+    }
     show(flight(words));
     assert!(has_amber(&see("flight")));
+    for (view, name) in [
+        (View::Last(14, 32), "message"),
+        (
+            View::Playing {
+                since: Instant::now() - Duration::from_secs(5),
+                length: Duration::from_secs(12),
+            },
+            "message-playing",
+        ),
+        (View::Empty, "no-message"),
+        (View::Off, "flight"),
+    ] {
+        show_message(window, view);
+        see(name);
+    }
     // The progress of the flight before leaves nothing behind.
     show(Summary {
         flight_number: String::new(),

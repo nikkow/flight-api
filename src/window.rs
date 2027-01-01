@@ -6,7 +6,7 @@ mod program;
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::process::Command;
 use std::ptr;
@@ -25,9 +25,10 @@ use windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, IDC_ARROW,
-    IsDialogMessageW, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOZORDER, SetProcessDPIAware, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP, WM_COMMAND, WM_DESTROY, WM_DRAWITEM,
-    WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetProcessDPIAware, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP, WM_COMMAND,
+    WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_MINIMIZEBOX, WS_OVERLAPPED,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::api::board::Board;
@@ -37,8 +38,8 @@ use crate::probe::{self, Records};
 use crate::settings::{self, Settings};
 use crate::summary::Summary;
 use crate::update::{self, Update, VERSION};
-use crate::voice::Voice;
 use crate::voice::output::Speakers;
+use crate::voice::{View, Voice};
 use crate::words::Words;
 use draw::{DETAILED, HEIGHT, MARGIN, WIDTH};
 use program::{Program, Reading};
@@ -51,6 +52,7 @@ const SETTINGS_ID: i32 = 10;
 const FOLDER_ID: i32 = 11;
 const DETAILS_ID: i32 = 12;
 const UPDATE_ID: i32 = 13;
+const MESSAGE_ID: i32 = 14;
 /// Each button, its words and its width.
 const BUTTONS: [(i32, Text, i32); 3] = [
     (SETTINGS_ID, |words| words.settings, 104),
@@ -60,6 +62,9 @@ const BUTTONS: [(i32, Text, i32); 3] = [
 
 const REFRESH: u32 = WM_APP;
 const UPDATED: u32 = WM_APP + 1;
+const VOICE: u32 = WM_APP + 2;
+const PLAYING_TIMER: usize = 1;
+const PLAYING_MS: u32 = 200;
 // The number `build.rs` gives the icon.
 const ICON_ID: usize = 1;
 // CF_UNICODETEXT
@@ -87,7 +92,11 @@ static PRERELEASES: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// `None` when the settings cannot be read.
     static PROGRAM: RefCell<Option<Program>> = const { RefCell::new(None) };
-    static ADDRESS: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Where the clients find the flight, or why they cannot.
+    static ADDRESS: RefCell<Result<String, String>> = const { RefCell::new(Ok(String::new())) };
+    static MESSAGES: RefCell<Option<Arc<Voice>>> = const { RefCell::new(None) };
+    /// What is shown of the messages.
+    static VIEW: Cell<View> = const { Cell::new(View::Off) };
 }
 
 fn screen() -> MutexGuard<'static, Screen> {
@@ -109,11 +118,15 @@ pub fn run() {
         return complain(ptr::null_mut(), words().no_window);
     };
     let board = Arc::new(Board::default());
-    let voice = Voice::new(Arc::clone(&board), Box::new(Speakers), Box::new(|| {}));
-    let (Reading { records, orders }, closing) = start(window, &board, &voice);
-
     // A window handle may be used from any thread to post a message, but is not `Send`.
     let address = window as usize;
+    // SAFETY: a posted message carries no pointer; a closed window only makes it fail.
+    let changed = move || unsafe {
+        PostMessageW(address as HWND, VOICE, 0, 0);
+    };
+    let voice = Voice::new(Arc::clone(&board), Box::new(Speakers), Box::new(changed));
+    MESSAGES.set(Some(Arc::clone(&voice)));
+    let (Reading { records, orders }, closing) = start(window, &board, &voice);
     let reading = thread::spawn(move || {
         let show = |summary: Summary, details: &dyn Fn() -> [Vec<Line>; 2]| {
             let columns = if DETAILS.load(Ordering::Relaxed) { details() } else { Default::default() };
@@ -142,6 +155,9 @@ pub fn run() {
     }
     // Ends the reading. Waited for, so that what is shared with FSUIPC is released.
     drop((PROGRAM.take(), closing));
+    if let Some(voice) = MESSAGES.take() {
+        voice.stop();
+    }
     let _ = reading.join();
 }
 
@@ -156,7 +172,7 @@ fn start(window: HWND, board: &Arc<Board>, voice: &Arc<Voice>) -> (Reading, Opti
                 ..
             } = *program.settings();
             PRERELEASES.store(prereleases, Ordering::Relaxed);
-            ADDRESS.set(program.address());
+            show_address(window, program.address());
             speak(window, program.settings().spoken());
             PROGRAM.set(Some(program));
             if looks_for_updates {
@@ -165,7 +181,7 @@ fn start(window: HWND, board: &Arc<Board>, voice: &Arc<Voice>) -> (Reading, Opti
             (reading, None, problem)
         }
         Err(error) => {
-            ADDRESS.set((words().api_unreadable)(&error.to_string()));
+            show_address(window, Err((words().api_unreadable)(&error.to_string())));
             let (records, problem) = program::records_or_none(&Settings::new(String::new()));
             let (closing, orders) = channel();
             (Reading { records, orders }, Some(closing), problem)
@@ -187,8 +203,51 @@ fn speak(window: HWND, language: Language) {
         for (id, text, _) in BUTTONS {
             SetWindowTextW(GetDlgItem(window, id), wide(text(words())).as_ptr());
         }
+        name_message(window);
         RedrawWindow(window, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
+}
+
+// What is wrong takes the place of the version too.
+fn show_address(window: HWND, address: Result<String, String>) {
+    // SAFETY: `window` is open.
+    unsafe {
+        ShowWindow(GetDlgItem(window, UPDATE_ID), if address.is_ok() { SW_SHOW } else { SW_HIDE });
+        InvalidateRect(window, &draw::area(0, draw::BOTTOM_Y, WIDTH, HEIGHT - draw::BOTTOM_Y), 1);
+    }
+    ADDRESS.set(address);
+}
+
+// Follows what is heard, or was.
+fn show_message(window: HWND, view: View) {
+    VIEW.set(view);
+    let is_playing = matches!(view, View::Playing { .. });
+    // SAFETY: `window` is open.
+    unsafe {
+        let button = GetDlgItem(window, MESSAGE_ID);
+        EnableWindow(button, (is_playing || matches!(view, View::Last(..))).into());
+        if is_playing {
+            SetTimer(window, PLAYING_TIMER, PLAYING_MS, None);
+        } else {
+            KillTimer(window, PLAYING_TIMER);
+        }
+        InvalidateRect(button, ptr::null(), 0);
+    }
+    name_message(window);
+}
+
+// For those who have the window read to them.
+fn name_message(window: HWND) {
+    // SAFETY: `window` is open, and the text ends with a zero.
+    unsafe { SetWindowTextW(GetDlgItem(window, MESSAGE_ID), wide(draw::told(VIEW.get(), words())).as_ptr()) };
+}
+
+fn press_message() {
+    MESSAGES.with_borrow(|voice| match (voice, VIEW.get()) {
+        (Some(voice), View::Playing { .. }) => voice.stop(),
+        (Some(voice), View::Last(..)) => voice.replay(),
+        _ => {}
+    });
 }
 
 fn open_settings(window: HWND) {
@@ -216,7 +275,7 @@ fn settings_closed(window: HWND) {
         Some((program.address(), program.settings().prereleases, program.settings().spoken()))
     });
     let Some((address, prereleases, language)) = chosen else { return };
-    ADDRESS.set(address);
+    show_address(window, address);
     speak(window, language);
     if PRERELEASES.load(Ordering::Relaxed) != prereleases {
         look_for_updates(window, prereleases);
@@ -305,13 +364,15 @@ fn open() -> Option<HWND> {
                 ptr::null(),
             )
         };
+        let style = WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_OWNERDRAW as u32;
+        child("BUTTON", "", style, MESSAGE_ID, draw::area(MARGIN, 168, WIDTH - 2 * MARGIN, 38));
         let mut x = MARGIN;
         for (id, text, width) in BUTTONS {
             let area = draw::area(x, 216, width, 30);
             child("BUTTON", text(words()), WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32, id, area);
             x += width + 8;
         }
-        let area = draw::area(MARGIN, 254, WIDTH - 2 * MARGIN, 22);
+        let area = draw::area(MARGIN, draw::BOTTOM_Y, draw::VERSION_WIDTH, 22);
         child("BUTTON", "", WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_OWNERDRAW as u32, UPDATE_ID, area);
         ShowWindow(window, SW_SHOW);
         Some(window)
@@ -340,6 +401,16 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
         }
         UPDATED => {
             show_updates(window);
+            0
+        }
+        VOICE => {
+            let view = MESSAGES.with_borrow(|voice| voice.as_ref().map(|voice| voice.view()));
+            show_message(window, view.unwrap_or_default());
+            0
+        }
+        WM_TIMER => {
+            // SAFETY: `window` is open.
+            unsafe { InvalidateRect(GetDlgItem(window, MESSAGE_ID), ptr::null(), 0) };
             0
         }
         WM_PAINT => {
@@ -374,6 +445,7 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
                     }
                 }
                 DETAILS_ID => toggle_details(window),
+                MESSAGE_ID => press_message(),
                 UPDATE_ID => {
                     // Opens the browser.
                     let _ = Command::new("explorer").arg(update::PAGE).spawn();
@@ -395,9 +467,10 @@ unsafe extern "system" fn handle(window: HWND, message: u32, wparam: WPARAM, lpa
 fn draw_button(item: &DRAWITEMSTRUCT) {
     match item.CtlID as i32 {
         UPDATE_ID => match &*updates() {
-            Update::Available(version) => draw::link(item, &(words().open_page)(version)),
+            Update::Available(version) => draw::link(item, &(words().newer)(version)),
             _ => draw::link(item, &format!("{} {VERSION}", words().version)),
         },
+        MESSAGE_ID => draw::message(item, VIEW.get(), words()),
         other => {
             if let Some((_, text, _)) = BUTTONS.into_iter().find(|(id, ..)| *id == other) {
                 draw::button(item, text(words()));
