@@ -36,7 +36,8 @@ pub const BUTTONS: [(i32, Text, [i32; 4]); 4] = [
     (HEAR_ID, |words| words.hear_chime, [MARGIN + COLUMN - 30, 126, 30, 30]),
     (OUTPUT_ID, |words| words.output, [RIGHT, 44, COLUMN, 30]),
 ];
-pub const VOLUME_AREA: [i32; 4] = [RIGHT + 30, 126, COLUMN - 30, 30];
+// Windows draws the line above the middle: level with the icon from here.
+pub const VOLUME_AREA: [i32; 4] = [RIGHT + 30, 131, COLUMN - 30, 30];
 pub const VOLUME_STYLE: u32 = TBS_NOTICKS | TBS_BOTH | TBS_FIXEDLENGTH;
 
 /// Makes the slider known to Windows, before it is created.
