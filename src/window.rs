@@ -27,9 +27,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, BS_OWNERDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, IDC_ARROW,
     IsDialogMessageW, KillTimer, LoadCursorW, LoadIconW, MB_ICONERROR, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetProcessDPIAware, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP, WM_COMMAND,
-    WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_MINIMIZEBOX, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetProcessDPIAware, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
+    UIS_CLEAR, UIS_SET, UISF_HIDEFOCUS, WM_APP, WM_CHANGEUISTATE, WM_COMMAND, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSW,
+    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::api::board::Board;
@@ -384,9 +384,17 @@ fn open() -> Option<HWND> {
         }
         let area = draw::area(MARGIN, draw::BOTTOM_Y, draw::VERSION_WIDTH, 22);
         child("BUTTON", "", WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_OWNERDRAW as u32, UPDATE_ID, area);
+        show_focus(window, false);
         ShowWindow(window, SW_SHOW);
         Some(window)
     }
+}
+
+// Whether the button the keyboard is on stands out. Windows shows it by itself at the first press of Tab.
+fn show_focus(window: HWND, is_shown: bool) {
+    let action = if is_shown { UIS_CLEAR } else { UIS_SET };
+    // SAFETY: `window` is open, and the message carries no pointer.
+    unsafe { SendMessageW(window, WM_CHANGEUISTATE, (action | UISF_HIDEFOCUS << 16) as WPARAM, 0) };
 }
 
 // Before Windows 11, the title bar keeps its usual colour.

@@ -9,7 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     ETO_OPAQUE, EndPaint, ExtTextOutW, FillRect, GetStockObject, GetTextExtentPoint32W, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkColor, SetBkMode,
     SetDCBrushColor, SetTextAlign, SetTextColor, TA_LEFT, TA_RIGHT, TRANSPARENT,
 };
-use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED};
+use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 
 use super::{wide, words};
@@ -201,7 +201,7 @@ unsafe fn value(dc: HDC, x: i32, y: i32, label: &str, value: Option<&str>) {
 pub fn link(item: &DRAWITEMSTRUCT, text: &str) {
     let color = match item.itemState {
         state if state & ODS_DISABLED != 0 => FAINT,
-        state if state & (ODS_SELECTED | ODS_FOCUS) != 0 => IVORY,
+        _ if is_lit(item) => IVORY,
         _ => AMBER,
     };
     // SAFETY: `item` is the one Windows gave.
@@ -218,9 +218,15 @@ pub fn main_button(item: &DRAWITEMSTRUCT, text: &str) {
     face(item, fonts().text, text, true);
 }
 
+// Pressed, or reached with the keyboard. What was clicked keeps its colour afterwards.
+fn is_lit(item: &DRAWITEMSTRUCT) -> bool {
+    let has = |state| item.itemState & state != 0;
+    has(ODS_SELECTED) || has(ODS_FOCUS) && !has(ODS_NOFOCUSRECT)
+}
+
 /// Draws the name of a part of the settings, underlined when it is the one shown.
 pub fn tab(item: &DRAWITEMSTRUCT, text: &str, is_shown: bool) {
-    let is_lit = item.itemState & (ODS_SELECTED | ODS_FOCUS) != 0;
+    let is_lit = is_lit(item);
     let line = RECT {
         top: item.rcItem.bottom - scaled(3),
         ..item.rcItem
@@ -270,7 +276,7 @@ pub fn picker(item: &DRAWITEMSTRUCT, icon: Option<&str>, text: &str, is_wrong: b
         true => AMBER,
         false => IVORY,
     };
-    let is_lit = has(ODS_SELECTED | ODS_FOCUS);
+    let is_lit = is_lit(item);
     fill(item.hDC, item.rcItem, if is_wrong { AMBER } else { PANEL });
     let inside = if is_wrong { within_edge(item.rcItem) } else { item.rcItem };
     fill(item.hDC, inside, if is_lit { LINE } else { PANEL });
@@ -341,7 +347,7 @@ pub fn message(item: &DRAWITEMSTRUCT, view: View, words: &Words) {
         }
         View::Last(hour, minute) => (PLAY, (words.clock)(hour, minute), 0.0),
     };
-    let is_lit = item.itemState & (ODS_SELECTED | ODS_FOCUS) != 0;
+    let is_lit = is_lit(item);
     fill(dc, side, if is_lit { IVORY } else { AMBER });
     centered(dc, fonts().icons, NIGHT, side, icon);
     let (text_top, text_bottom) = (top + scaled(9), bottom - scaled(9));
@@ -392,7 +398,7 @@ pub fn icon_button(item: &DRAWITEMSTRUCT, icon: &str) {
 
 fn face(item: &DRAWITEMSTRUCT, font: usize, text: &str, is_main: bool) {
     let has = |state| item.itemState & state != 0;
-    let is_lit = has(ODS_SELECTED | ODS_FOCUS);
+    let is_lit = is_lit(item);
     let (back, color) = match is_main {
         true if is_lit => (IVORY, NIGHT),
         true => (AMBER, NIGHT),
@@ -412,7 +418,7 @@ pub fn check(item: &DRAWITEMSTRUCT, is_on: bool, text: &str) {
         right: left + (bottom - top) - inset,
         bottom: bottom - inset,
     };
-    let is_lit = item.itemState & (ODS_SELECTED | ODS_FOCUS) != 0;
+    let is_lit = is_lit(item);
     let edge = match is_on {
         _ if is_lit => IVORY,
         true => AMBER,
