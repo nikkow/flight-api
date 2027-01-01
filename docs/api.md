@@ -190,16 +190,16 @@ Your app can be heard in the cockpit: it sends a short recording, and FlightDeck
 off at first: turn it on in the [settings](settings.md#messages), where the chime, the output and the volume are chosen too.
 
 ```
-curl.exe -H "Authorization: Bearer YOUR_TOKEN" --data-binary "@message.wav" http://192.168.1.50:47800/v1/messages
+curl.exe -H "Authorization: Bearer YOUR_TOKEN" --data-binary "@message.mp3" http://192.168.1.50:47800/v1/messages
 ```
 
 ```json
 { "id": "m-20270101-143205-1" }
 ```
 
-What you send is a WAV file:
+What you send is an MP3 file, or a WAV file (PCM, 16 bits), whatever its name:
 
-- PCM, 16 bits, mono, from 8 to 48 kHz;
+- mono or stereo, from 8 to 48 kHz; stereo is played as mono;
 - 30 seconds and 3 MB at most;
 - sent within 10 seconds, with its size in a `Content-Length` header. `curl` and most libraries add it by themselves.
 
@@ -246,7 +246,7 @@ When something is wrong, the answer has a status of 400 or more, and says why: `
 | 409 | `busy` | a message is already being played |
 | 411 | `no_length` | the `Content-Length` header is missing |
 | 413 | `message_too_long` | the message is over 30 seconds or 3 MB |
-| 415 | `bad_audio` | the message is not a WAV file of the [kind expected](#audio-messages) |
+| 415 | `bad_audio` | the message is neither an MP3 nor a WAV of the [kind expected](#audio-messages) |
 | 431 | `too_long` | the headers of the request are too long |
 | 503 | `no_output` | the output chosen for the messages is unplugged |
 | 503 | `too_many_clients` | 8 connections are already open: close one |
