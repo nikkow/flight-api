@@ -52,6 +52,25 @@ impl Utc {
     }
 }
 
+/// The hour and minute on the clock of the PC.
+#[cfg(windows)]
+pub fn local_time() -> (u16, u16) {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+    let mut now = SYSTEMTIME::default();
+    // SAFETY: `now` is valid for the call.
+    unsafe { GetLocalTime(&mut now) };
+    (now.wHour, now.wMinute)
+}
+
+/// The hour and minute in UTC: only the window, which Windows alone has, shows them.
+#[cfg(not(windows))]
+pub fn local_time() -> (u16, u16) {
+    let (hour, minute, _) = Utc::now().time();
+    (hour as u16, minute as u16)
+}
+
 impl From<SystemTime> for Utc {
     fn from(time: SystemTime) -> Self {
         Self::at(time.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs())
